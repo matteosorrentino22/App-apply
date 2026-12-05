@@ -76,6 +76,20 @@ Decisioni: `Docs/design/SPEC-DELTA.md` **A21–A27**. Mockup approvati in `Docs/
 - **Cache del prompt:** con Haiku 4.5 non si attiva (prefisso di sistema e profilo di circa 3.000 token, sotto la soglia del modello); con Haiku 5.5 sì (circa 4.100 token letti dalla cache alla seconda chiamata). Il profilo è comunque nel blocco in cache: non costa nulla con 4.5 e aiuta se si passa a 5.5.
 - **Stima per un Pro al massimo** (22 giorni, tetti della scheda, circa 60 % dei job sotto 6): fonte circa 10 $ al mese (5 chiamate × (0,02 + 100 × 0,0007)); scoring con Haiku 4.5 circa 21 $ al mese, con Haiku 5.5 circa 1–2 $. L'obiettivo di 10 € al mese si raggiunge solo con Haiku 5.5 o con tetti più bassi: decisione del committente.
 
+## Decisione sul modello di scoring (2026-12-05)
+Il committente sceglie **Haiku 5.5** per lo scoring: `BEDROCK_SCORING_MODEL=eu.anthropic.claude-haiku-5-5` (`.env.example`, specifica 02, `.env` del VPS al rilascio). I punteggi escono **in media 0,8 più bassi** rispetto a Haiku 4.5 (misura sopra): lo storico non viene rivalutato, quindi per un po' in lista convivono le due scale.
+
+**Prezzo reale su Bedrock** (listino pubblico AWS, offerta `AmazonBedrockFoundationModels`, `eu-central-1`, profilo europeo "standard", letto il 2026-12-05), per milione di token:
+
+| | Haiku 5.5 | Haiku 4.5 |
+|---|---|---|
+| ingresso | 0,11 $ | 1,10 $ |
+| uscita | 0,55 $ | 5,50 $ |
+| letti dalla cache | 0,011 $ | 0,11 $ |
+| scritti in cache | 0,1375 $ | 1,375 $ |
+
+Il profilo europeo costa il 10 % più del globale (0,10 / 0,50 $ per Haiku 5.5): in linea con la stima. Costo per job con Haiku 5.5 e la cache del profilo: circa 0,065 centesimi da 6 in su (uscita circa 800 token), circa 0,025 sotto 6 (uscita circa 150 token); per un Pro al massimo (3.300 job al mese) circa 1,2 $ al mese di scoring, più circa 10 $ di fonte.
+
 ## Implementazione
 **Backend**
 - `config/settings.py`: `SEARCH_LIMITS` per piano (salvate, attive, elementi, città, tutto il paese, tetti per tipo, job valutati al giorno, dettagli al giorno), `WISH_MAX_RESULTS`, `WISH_DAILY_SCORED`, `COLLECTION_WEEKEND_PAUSE` (spenta nei test); tutto dal `.env`.
@@ -110,6 +124,15 @@ Decisioni: `Docs/design/SPEC-DELTA.md` **A21–A27**. Mockup approvati in `Docs/
   - "il filtro ricerca è multi-selezione" creava due ricerche per un utente Free, che dallo Sprint 87 ne ha una sola: il test ora usa un Pro;
   - "salvare, applicare e rimuovere un filtro preferito" falliva sempre: React Router passa alla funzione di `setSearchParams` i parametri dell'ultimo render, quindi con più clic ravvicinati nel pannello Filtri l'ultimo cancellava i precedenti (difetto presente da prima, ora visibile a ogni giro). Corretto in `JobListPage` ripartendo dagli ultimi parametri scritti finché il render non li raggiunge.
 - **Memoria e produzione:** per la suite completa `web`, `worker` e `beat` di produzione sono stati fermati dalle 16:44:36 alle 17:09:34 UTC (circa 25 minuti, consenso del committente; nessun task Celery né raccolta in corso), poi riavviati da `docker-compose.prod.yml` con home e API a 200. Memoria usata al massimo 2,3 GB su 3,9.
+
+## Chiamata di prova alla fonte (2026-12-05, sabato)
+Fatta con un comando una tantum (`docker compose run --rm --no-deps`, chiave dal `.env` del VPS, nessun container attivo toccato, nessun codice dell'app), tre chiamate con `maxItems` 20:
+- **A — tre elementi e due località** ("Product Manager", "Data Analyst", "Software Engineer" × Milano, Roma): 20 risultati, ma **l'ordine non è rispettato**. Il tetto si è riempito per lo più con l'ultimo elemento: Software Engineer 14 (12 a Milano), Data Analyst 4, Product Manager (il primo) solo 2. La fonte sembra lanciare le combinazioni in parallelo e fermarsi a chi arriva prima.
+- **B — solo "Italy"**: funziona. 20 risultati in 11 città italiane, `searchString` "Product Manager - Italy".
+- **C — finestra di 72 ore** (`publishedAt: r259200`): **rifiutata** (400). La fonte accetta solo `""`, `r86400` (24 ore), `r604800` (7 giorni), `r2592000` (30 giorni).
+- La fonte restituisce anche `workType`, `sector` e `postedTime`; `experienceLevel` e `yearsOfExperience` ci sono, come previsto.
+
+**Rilascio sospeso** in attesa delle decisioni del committente sull'ordine di priorità e sulla raccolta del lunedì.
 
 ## Da fare prima del rilascio
 - Credito della fonte e nuova chiave in `.env` del VPS (mai nel repository).
