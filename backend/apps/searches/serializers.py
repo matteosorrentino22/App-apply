@@ -16,7 +16,7 @@ def _clean_list(values):
 
 
 class SavedSearchSerializer(serializers.ModelSerializer):
-    """Sprint 87 (A22): ricerca compatta con nome facoltativo, lista ordinata
+    """Sprint 87 (A22): ricerca compatta con nome facoltativo, lista
     di ruoli o aziende (`items`), paese, città oppure tutto il paese (solo
     Pro) e modalità di lavoro (solo Pro). Compatibilità: `keywords` in
     scrittura = una ricerca con un solo elemento, in lettura il primo; `city`

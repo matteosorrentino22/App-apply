@@ -38,7 +38,7 @@ import { cn } from '@/lib/utils'
 // `ricerca-ruolo-pro`, `ricerca-azienda-pro`, `ricerca-ruolo-free`): 4ª voce
 // della barra, con il riquadro sul tetto giornaliero di job valutati,
 // raccolta automatica e Lavoro dei desideri (Pro; bloccati per i Free),
-// ricerche compatte (lista ordinata di ruoli o aziende, città o tutto il
+// ricerche compatte (ruoli o aziende a chip, città o tutto il
 // paese) con il loro tetto di job per raccolta. Tutti i numeri arrivano da
 // `/api/search-limits/` (dal `.env` del server). Prima la pagina era
 // /settings/searches (Sprint 78).
@@ -165,7 +165,7 @@ function SearchSheet({ open, onOpenChange, title, submitLabel, initial, onSubmit
             />
             <Banner variant="note" icon={Info}>
               <span data-testid="search-cap-hint">
-                {t(`searches.capHint${typeKey}`).replace('{max}', maxResults)}
+                {t('searches.capHint').replace('{max}', maxResults)}
               </span>
             </Banner>
             <CityChipsField

@@ -41,21 +41,21 @@ MAX_ATTEMPTS = 2
 # Limite di sicurezza della fonte, mai superato dai tetti.
 MAX_ITEMS_PER_CALL = 150
 
-# Scelte da confermare con la chiamata di prova prima del rilascio (scheda
-# dello Sprint 87, Parte 3). Basta cambiare queste costanti:
-# - `LOCATIONS_FIELD`: "locations" manda la lista di località in una sola
-#   chiamata; "location" (campo vecchio, una sola località) fa una chiamata
-#   per località.
-# - `ITEMS_STRATEGY`: "single_call" manda tutti gli elementi in una chiamata;
-#   "per_item" fa una chiamata per elemento, con il tetto diviso tra gli
-#   elementi in ordine di priorità (utile se la fonte riempie il tetto con il
-#   primo elemento).
-# - `country_wide_locations()`: località per "tutto il paese" (oggi il solo
-#   paese in inglese, per esempio "Italy").
-# - `WINDOW_TO_PUBLISHED_AT`: finestra degli annunci (il lunedì 72 ore).
+# Chiamata di prova del 2026-12-05 (scheda dello Sprint 87): la lista
+# `locations` e il solo paese ("Italy") funzionano; la fonte **non rispetta
+# l'ordine** degli elementi (lancia le combinazioni insieme e il tetto si
+# riempie con quelle che arrivano prima) e accetta solo le finestre "",
+# r86400 (24 ore), r604800 (7 giorni), r2592000 (30 giorni). Decisione del
+# committente: una sola chiamata per ricerca, nessuna promessa di priorità
+# (sceglie lo screening), 24 ore anche il lunedì. Le alternative restano qui:
+# - `LOCATIONS_FIELD`: "locations" (lista in una chiamata) o "location"
+#   (campo vecchio: una chiamata per località);
+# - `ITEMS_STRATEGY`: "single_call" o "per_item" (una chiamata per elemento,
+#   tetto diviso; circa 0,02 $ in più per ogni elemento oltre il primo);
+# - `country_wide_locations()`: località per "tutto il paese".
 LOCATIONS_FIELD = "locations"
 ITEMS_STRATEGY = "single_call"
-WINDOW_TO_PUBLISHED_AT = {24: "r86400", 72: "r259200"}
+WINDOW_TO_PUBLISHED_AT = {24: "r86400"}
 
 
 def country_wide_locations(country):
@@ -335,8 +335,8 @@ class ApifyLinkedInSource:
         return max(found) if found else None
 
     def _published_at_filter(self, window_hours):
-        """Finestra degli annunci nel formato della fonte ("r" + secondi):
-        24 ore di solito, 72 ore il lunedì (Sprint 87, A26)."""
+        """Finestra degli annunci nel formato della fonte (solo 24 ore, 7 o
+        30 giorni)."""
         if window_hours in WINDOW_TO_PUBLISHED_AT:
             return WINDOW_TO_PUBLISHED_AT[window_hours]
         if window_hours <= 24:

@@ -66,7 +66,7 @@
 | Mockup | Cosa mostra | Cosa cambia |
 |---|---|---|
 | `ricerche-sezione-pro`, `ricerche-sezione-free`, `ricerche-limite-5` | Nuova sezione Ricerche (4ª voce della barra) | Riquadro sul tetto giornaliero; raccolta automatica (Pro) e Lavoro dei desideri in cima; ricerche con elementi, località, tetto e interruttore; "n di 5 attive"; Free con invito al Pro e voci bloccate; avviso al superamento delle 5 attive |
-| `ricerca-ruolo-pro`, `ricerca-azienda-pro`, `ricerca-ruolo-free` | Pannello della ricerca | Nome facoltativo; lista numerata e riordinabile di ruoli o aziende (contatore n / max); riquadro sul tetto di job; paese; **Dove**: Città (chip, contatore) o Tutto il paese (Pro, bloccato per i Free); modalità (Pro) |
+| `ricerca-ruolo-pro`, `ricerca-azienda-pro`, `ricerca-ruolo-free` | Pannello della ricerca | Nome facoltativo; ruoli o aziende **implementati a chip** come le città (contatore n / max), non come lista numerata e riordinabile del mockup: la fonte non rispetta l'ordine (modifica del 2026-12-05, SPEC-DELTA A22); riquadro sul tetto di job ("scegliamo noi i più adatti a te"); paese; **Dove**: Città (chip, contatore) o Tutto il paese (Pro, bloccato per i Free); modalità (Pro) |
 | `jobs-weekend` | Jobs nel weekend | "Raccogli" disattivato; messaggio sul weekend e consiglio di raccogliere la sera |
 | `novita-popup` | Pop-up delle novità | Punti brevi, "Da fare", pulsante verso la sezione, "Non mostrare più" |
 | `detail-sotto-6` | Dettaglio con punteggio sotto 6 | Una riga di spiegazione; corrispondenze e gap preparati all'apertura con indicatore di attesa |

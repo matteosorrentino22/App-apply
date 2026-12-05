@@ -18,10 +18,11 @@ class SavedSearch(models.Model):
     search_type = models.CharField(
         max_length=20, choices=SearchType.choices, default=SearchType.JOB_ROLE
     )
-    # Sprint 87 (SPEC-DELTA A22): ricerca compatta. `items` è la lista
-    # ordinata per priorità dei ruoli/parole chiave (Ruolo) o delle aziende
-    # (Azienda), al posto del vecchio campo `keywords` (un solo elemento);
-    # `name` è facoltativo (vuoto = il primo elemento).
+    # Sprint 87 (SPEC-DELTA A22): ricerca compatta. `items` è la lista dei
+    # ruoli/parole chiave (Ruolo) o delle aziende (Azienda), senza priorità
+    # (la fonte non rispetta l'ordine, chiamata di prova del 2026-12-05), al
+    # posto del vecchio campo `keywords` (un solo elemento); `name` è
+    # facoltativo (vuoto = il primo elemento).
     name = models.CharField(max_length=100, blank=True, default="")
     items = models.JSONField(default=list)
     # Città e paese separati (invece di un unico campo "location" libero) per

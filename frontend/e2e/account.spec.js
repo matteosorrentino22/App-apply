@@ -389,10 +389,11 @@ sync_wish_searches(w)
   })
 }
 
-// Sprint 87 (A22–A23): ricerca compatta Pro con più ruoli in ordine di
-// priorità, più città o tutto il paese, modalità; il tetto di job nel pannello
-// e sulla card; il conteggio è per ricerca ("n di 5 attive").
-test('Pro: ricerca compatta con ruoli in ordine, città, tutto il paese e modalità', async ({ page, request, baseURL }) => {
+// Sprint 87 (A22–A23): ricerca compatta Pro con più ruoli (chip, senza
+// priorità: la fonte non rispetta l'ordine), più città o tutto il paese,
+// modalità; il tetto di job nel pannello e sulla card; il conteggio è per
+// ricerca ("n di 5 attive").
+test('Pro: ricerca compatta con più ruoli, città, tutto il paese e modalità', async ({ page, request, baseURL }) => {
   test.setTimeout(60000)
   const { email, password } = await registerUser(request, baseURL)
   setAccount(email, { plan: 'pro', credit: '0' })
@@ -410,10 +411,9 @@ test('Pro: ricerca compatta con ruoli in ordine, città, tutto il paese e modali
     await items.press('Enter')
   }
   await expect(sheet.getByTestId('search-items-count')).toHaveText('3 / 5')
-  await sheet.getByRole('button', { name: 'Sposta su «Product Manager»' }).click()
   await sheet.getByRole('button', { name: 'Rimuovi Business Analyst' }).click()
-  await expect(sheet.getByRole('list', { name: 'Ruoli o parole chiave' }).getByRole('listitem').first()).toContainText('Product Manager')
-  await expect(sheet.getByTestId('search-cap-hint')).toContainText('al massimo 100 job')
+  await expect(sheet.getByRole('list', { name: 'Ruoli o parole chiave' }).getByRole('listitem')).toHaveCount(2)
+  await expect(sheet.getByTestId('search-cap-hint')).toHaveText('Riceverai al massimo 100 job per raccolta da questa ricerca: scegliamo noi i più adatti a te.')
   await sheet.getByLabel('Paese', { exact: true }).selectOption({ label: 'Italia' })
   const adder = sheet.getByRole('textbox', { name: 'Città', exact: true })
   for (const city of ['Milan', 'Turin']) {
@@ -427,7 +427,7 @@ test('Pro: ricerca compatta con ruoli in ordine, città, tutto il paese e modali
 
   const card = page.getByTestId('search-card')
   await expect(card.getByText('Prodotto', { exact: true })).toBeVisible()
-  await expect(card.getByText('Product Manager, Product Owner')).toBeVisible()
+  await expect(card.getByText('Product Owner, Product Manager')).toBeVisible()
   await expect(card.getByText('Milan, Turin · Italia')).toBeVisible()
   await expect(card.getByText('Fino a 100 job per raccolta')).toBeVisible()
   await expect(card.getByText('Ibrido')).toBeVisible()

@@ -504,7 +504,9 @@ msgstr "Could not create the job. Please try again later."
 msgid ""
 "Hai già preparato corrispondenze e gap per %(max)s offerte oggi: riprova "
 "domani."
-msgstr "You have already prepared matches and gaps for %(max)s listings today: try again tomorrow."
+msgstr ""
+"You have already prepared matches and gaps for %(max)s listings today: try "
+"again tomorrow."
 
 #: apps/jobs/scoring.py
 #, python-format
@@ -554,9 +556,11 @@ msgstr ""
 
 #: apps/jobs/tasks.py
 msgid ""
-"Nel fine settimana non si raccoglie: lunedì la raccolta prende gli annunci "
-"degli ultimi tre giorni."
-msgstr "There is no collection at the weekend: on Monday the collection takes the listings of the last three days."
+"Nel fine settimana non si raccoglie: si cercano solo annunci delle ultime 24 "
+"ore. Raccogli dal lunedì al venerdì, meglio la sera."
+msgstr ""
+"There is no collection at the weekend: we only look for listings from the "
+"last 24 hours. Collect Monday to Friday, preferably in the evening."
 
 #: apps/jobs/tasks.py
 msgid "Raccolta già in corso per questo account."
@@ -751,7 +755,9 @@ msgstr "Choosing remote, hybrid or on-site is included in the Pro plan."
 msgid ""
 "Con il tuo piano puoi avere una sola ricerca: modifica quella che hai o "
 "eliminala."
-msgstr "On your plan you can have only one search: edit the one you have or delete it."
+msgstr ""
+"On your plan you can have only one search: edit the one you have or delete "
+"it."
 
 #: apps/searches/services.py
 msgid "Hai raggiunto il numero massimo di ricerche salvate per il tuo piano."
@@ -762,13 +768,17 @@ msgstr "You have reached the maximum number of saved searches for your plan."
 msgid ""
 "Con il tuo piano una ricerca può avere al massimo %(max)s elementi: togli "
 "gli altri per attivarla."
-msgstr "On your plan a search can have at most %(max)s items: remove the others to activate it."
+msgstr ""
+"On your plan a search can have at most %(max)s items: remove the others to "
+"activate it."
 
 #: apps/searches/services.py
 msgid ""
 "Cercare in tutto il paese è incluso nel piano Pro: scegli le città per "
 "attivarla."
-msgstr "Searching the whole country is included in the Pro plan: choose the cities to activate it."
+msgstr ""
+"Searching the whole country is included in the Pro plan: choose the cities "
+"to activate it."
 
 #: apps/searches/services.py
 #, python-format
@@ -784,13 +794,17 @@ msgstr ""
 msgid ""
 "Puoi avere al massimo %(max)s ricerche attive: spegnine una per attivare "
 "questa."
-msgstr "You can have at most %(max)s active searches: turn one off to activate this one."
+msgstr ""
+"You can have at most %(max)s active searches: turn one off to activate this "
+"one."
 
 #: apps/searches/services.py
 msgid ""
 "Con il tuo piano puoi avere una sola ricerca attiva: spegni l'altra per "
 "attivare questa."
-msgstr "On your plan you can have only one active search: turn the other off to activate this one."
+msgstr ""
+"On your plan you can have only one active search: turn the other off to "
+"activate this one."
 
 #: apps/searches/views.py
 msgid ""

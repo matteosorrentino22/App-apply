@@ -122,15 +122,15 @@ class SourcePayloadTests(TestCase):
         [payload] = self._payloads(wish)
         self.assertEqual(payload["maxItems"], 30)
 
-    def test_monday_window_and_fallback_strategies(self):
+    def test_24_hour_window_and_alternative_strategies(self):
         search = _search(self.pro, ["A", "B", "C"], cities=["Milan", "Turin"])
-        [payload] = self._payloads(search, hours=72)
-        self.assertEqual(payload["publishedAt"], "r259200")
-        # Se la fonte non rispetta l'ordine: una chiamata per elemento, tetto diviso (34/33/33).
+        [payload] = self._payloads(search)
+        self.assertEqual(payload["publishedAt"], "r86400")
+        # Alternativa non in uso: una chiamata per elemento, tetto diviso (34/33/33).
         with patch.object(apify_linkedin, "ITEMS_STRATEGY", "per_item"):
             payloads = self._payloads(search)
         self.assertEqual([(p["keyword"], p["maxItems"]) for p in payloads], [(["A"], 34), (["B"], 33), (["C"], 33)])
-        # Se la lista di località non funziona: una chiamata per località con `location`.
+        # Alternativa non in uso: una chiamata per località con `location`.
         with patch.object(apify_linkedin, "LOCATIONS_FIELD", "location"):
             payloads = self._payloads(search)
         self.assertEqual([p["location"] for p in payloads], ["Milan, Italy", "Turin, Italy"])
@@ -297,9 +297,9 @@ class WeekendTests(APITestCase):
         source.assert_not_called()
         self.assertFalse(DailyQuota.objects.filter(user=self.user, collection_count__gt=0).exists())
 
-    def test_monday_takes_the_last_72_hours(self):
-        self.assertEqual(collection_window_hours(self.user, now=self.MONDAY), 72)
-        self.assertEqual(collection_window_hours(self.user, now=self.MONDAY + datetime.timedelta(days=1)), 24)
+    def test_monday_keeps_the_24_hour_window(self):
+        # La fonte non accetta 72 ore (chiamata di prova del 2026-12-05).
+        self.assertEqual(collection_window_hours(self.user, now=self.MONDAY), 24)
 
 
 class MigrationMergeTests(TestCase):

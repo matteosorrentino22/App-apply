@@ -42,7 +42,7 @@ Decisioni: `Docs/design/SPEC-DELTA.md` **A21–A27**. Mockup approvati in `Docs/
 
 ## Parte 6 — Weekend (A26)
 - Sabato e domenica, nel fuso dell'utente: nessuna raccolta manuale né automatica. "Raccogli" disattivato con il messaggio del mockup `jobs-weekend`. La raccolta automatica dice "Dal lunedì al venerdì".
-- Il **lunedì** la raccolta prende gli annunci delle **ultime 72 ore** (stessi tetti).
+- Il **lunedì** la raccolta prende gli annunci delle **ultime 72 ore** (stessi tetti). *Modificato il 2026-12-05 dopo la chiamata di prova: la fonte non accetta 72 ore, anche il lunedì 24 ore.*
 
 ## Parte 7 — Migrazione e pop-up delle novità (A27)
 - **Pro:** unire le ricerche con stesso tipo, paese e modalità, rispettando i limiti di A22 (oltre i limiti una ricerca in più); poi restano attive le prime 5. **Free:** tutte spente; l'utente ne sceglie una.
@@ -94,7 +94,7 @@ Il profilo europeo costa il 10 % più del globale (0,10 / 0,50 $ per Haiku 5.5):
 **Backend**
 - `config/settings.py`: `SEARCH_LIMITS` per piano (salvate, attive, elementi, città, tutto il paese, tetti per tipo, job valutati al giorno, dettagli al giorno), `WISH_MAX_RESULTS`, `WISH_DAILY_SCORED`, `COLLECTION_WEEKEND_PAUSE` (spenta nei test); tutto dal `.env`.
 - `SavedSearch`: `name`, `items` (al posto di `keywords`, property di compatibilità), `whole_country`; migrazioni `searches/0005` (campi e copia), `0006` (unione, job e filtri salvati ricollegati), `0007` (via `keywords`). `services.py` con conteggio per ricerca, nessuno spegnimento automatico, `check_search_fits_plan`, `limits_payload`; ricerca nascosta del desiderio unica con le keyword come elementi; il desiderio è in più alle attive. Admin con nome ed elementi.
-- Fonte: una chiamata per ricerca (`build_payloads`), `locations`, tutto il paese senza raggio, tetto della ricerca, finestra di 72 ore il lunedì; costanti `ITEMS_STRATEGY`, `LOCATIONS_FIELD`, `country_wide_locations()` per adattarsi alla chiamata di prova; livello ed anni richiesti dell'offerta per lo screening.
+- Fonte: una chiamata per ricerca (`build_payloads`), `locations`, tutto il paese senza raggio, tetto della ricerca, 24 ore (anche il lunedì, dopo la prova); costanti `ITEMS_STRATEGY`, `LOCATIONS_FIELD`, `country_wide_locations()` per adattarsi alla chiamata di prova; livello ed anni richiesti dell'offerta per lo screening.
 - `apps/jobs/screening.py` e `collection.py`: doppioni, seniority, ordine, tetti; solo i job tenuti vengono creati. RunLog con i conteggi e i token (`call_claude_structured(usage=…)`).
 - Scoring in due tempi: prompt con una riga di motivazione e liste vuote sotto 6, `Job.score_details_pending`, `POST /api/jobs/<id>/score-details/` con `DailyQuota.score_details_count` (429 oltre il limite, 502 se l'AI non risponde); descrizione accorciata; sistema e profilo in un blocco con `cache_control`.
 - Weekend: manuale 409 con `code: "weekend"`, automatica saltata, `usage` con `weekend` e `last_done_at`.
@@ -132,15 +132,22 @@ Fatta con un comando una tantum (`docker compose run --rm --no-deps`, chiave dal
 - **C — finestra di 72 ore** (`publishedAt: r259200`): **rifiutata** (400). La fonte accetta solo `""`, `r86400` (24 ore), `r604800` (7 giorni), `r2592000` (30 giorni).
 - La fonte restituisce anche `workType`, `sector` e `postedTime`; `experienceLevel` e `yearsOfExperience` ci sono, come previsto.
 
-**Rilascio sospeso** in attesa delle decisioni del committente sull'ordine di priorità e sulla raccolta del lunedì.
+**Decisioni del committente dopo la prova (2026-12-05):**
+- **Priorità: opzione A.** Una sola chiamata per ricerca e nessuna promessa sulla priorità: nel pannello ruoli e aziende diventano **chip semplici** come le città (niente numeri, frecce né "vengono cercati per primi"); il riquadro del tetto dice "Riceverai al massimo N job per raccolta da questa ricerca: scegliamo noi i più adatti a te.". I job più adatti li sceglie lo screening (A24). Le alternative (`ITEMS_STRATEGY = "per_item"`, circa 0,02 $ in più per elemento) restano nel codice, non in uso.
+- **Lunedì: opzione A.** 24 ore anche il lunedì; tolta la frase sul recupero del weekend dal messaggio del weekend (app e server) e dal pop-up delle novità (che non la conteneva).
+- Annotati SPEC-DELTA A22, A23, A26 e SCREENS (mockup `ricerca-ruolo-pro`, `ricerca-azienda-pro`, `ricerca-ruolo-free` implementati a chip).
+
+## Verifica dopo le decisioni (2026-12-05)
+- Backend **544 test OK**, `makemigrations --check` senza differenze; build e lint OK (0 errori), 706 chiavi presenti in it ed en.
+- E2e completa (Chromium più `layout.spec.js` su iPhone 13 e iPhone SE): **99 su 99**, con `web`, `worker` e `beat` di produzione fermi dalle 17:52:19 UTC fino al deploy.
 
 ## Da fare prima del rilascio
-- Credito della fonte e nuova chiave in `.env` del VPS (mai nel repository).
-- **Chiamata di prova** (Parte 3): più elementi e due località, poi il solo "Italy", `maxItems` 20; verificare ordine delle combinazioni, riempimento del tetto e solo paese; se serve, cambiare `ITEMS_STRATEGY`, `LOCATIONS_FIELD` o `country_wide_locations()` in `apps/jobs/sources/apify_linkedin.py`. Verificare anche che `publishedAt` accetti `r259200` (72 ore del lunedì).
+- ~~Credito della fonte e nuova chiave in `.env` del VPS~~: fatto dal committente (senza riavvii).
+- ~~Chiamata di prova (Parte 3)~~: fatta il 2026-12-05, vedi sopra.
 - Rilascio secondo `DEPLOY.md` §4.12 (backup, migrazioni `accounts/0013`, `jobs/0025`, `searches/0005`–`0007`).
 
 ## Da provare dal telefono (dopo il rilascio)
-- Barra a 4 voci e sezione Ricerche (Pro e Free); pannello della ricerca con riordino degli elementi, "Tutto il paese", tetto; avviso alla sesta ricerca attiva.
+- Barra a 4 voci e sezione Ricerche (Pro e Free); pannello della ricerca con ruoli/aziende a chip, "Tutto il paese", tetto; avviso alla sesta ricerca attiva.
 - Pop-up delle novità al primo accesso, "Non mostrare più".
 - Sabato o domenica: "Raccogli" disattivato con il messaggio.
 - Dettaglio di un job sotto 6: "Stiamo preparando corrispondenze e gap…".

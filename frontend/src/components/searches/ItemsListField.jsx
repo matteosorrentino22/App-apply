@@ -1,15 +1,14 @@
 import { useState } from 'react'
-import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react'
+import { Plus, X } from 'lucide-react'
 import { useLanguage } from '../../i18n/LanguageContext'
 import { Label } from '@/components/ui/label'
 
-// Lista ordinata per priorità dei ruoli/parole chiave o delle aziende di una
-// ricerca (Sprint 87, SPEC-DELTA A22, mockup `ricerca-ruolo-pro`,
-// `ricerca-azienda-pro`): righe numerate, frecce ↑ ↓ per riordinare (anche
-// da tastiera, senza librerie di trascinamento), ✕ per togliere, campo per
-// aggiungere (Invio o pulsante), contatore n / max.
-// `onDraft` riceve il testo non ancora aggiunto: chi salva lo unisce alla
-// lista (chi scrive un ruolo e preme subito "Salva" non lo perde).
+// Ruoli/parole chiave o aziende di una ricerca (Sprint 87, SPEC-DELTA A22):
+// chip semplici come le città, ✕ per togliere, campo per aggiungere (Invio o
+// pulsante), contatore n / max. Nessun ordine di priorità: la fonte non lo
+// rispetta (chiamata di prova del 2026-12-05) e i job più adatti li sceglie
+// lo screening. `onDraft` riceve il testo non ancora aggiunto: chi salva lo
+// unisce alla lista (chi scrive un ruolo e preme subito "Salva" non lo perde).
 export default function ItemsListField({ id, label, items, onChange, max, addLabel, placeholder, onDraft }) {
   const { t } = useLanguage()
   const [draft, setDraftState] = useState('')
@@ -25,13 +24,6 @@ export default function ItemsListField({ id, label, items, onChange, max, addLab
     setDraft('')
   }
 
-  function move(index, delta) {
-    const next = [...items]
-    const [item] = next.splice(index, 1)
-    next.splice(index + delta, 0, item)
-    onChange(next)
-  }
-
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <div className="flex items-baseline justify-between gap-3">
@@ -41,40 +33,21 @@ export default function ItemsListField({ id, label, items, onChange, max, addLab
         </span>
       </div>
       {items.length ? (
-        <ol className="flex flex-col gap-1.5" aria-label={label}>
-          {items.map((item, index) => (
-            <li key={item} className="flex min-h-11 items-center gap-1 rounded-field border border-border bg-card pl-3">
-              <span className="w-5 shrink-0 text-sm font-bold tabular-nums text-muted-foreground">{index + 1}</span>
-              <span className="min-w-0 flex-1 py-2 text-[15px] text-foreground [overflow-wrap:anywhere]">{item}</span>
+        <ul className="flex flex-wrap gap-2" aria-label={label}>
+          {items.map((item) => (
+            <li key={item} className="flex min-h-11 max-w-full items-center gap-1.5 rounded-[10px] bg-primary-soft pl-3 text-[15px] text-foreground">
+              <span className="min-w-0 [overflow-wrap:anywhere]">{item}</span>
               <button
                 type="button"
-                disabled={index === 0}
-                onClick={() => move(index, -1)}
-                aria-label={t('searches.moveUp').replace('{item}', item)}
-                className="flex h-11 w-9 shrink-0 items-center justify-center text-chip-foreground disabled:opacity-30"
-              >
-                <ArrowUp className="h-4 w-4" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                disabled={index === items.length - 1}
-                onClick={() => move(index, 1)}
-                aria-label={t('searches.moveDown').replace('{item}', item)}
-                className="flex h-11 w-9 shrink-0 items-center justify-center text-chip-foreground disabled:opacity-30"
-              >
-                <ArrowDown className="h-4 w-4" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onChange(items.filter((_, i) => i !== index))}
+                onClick={() => onChange(items.filter((current) => current !== item))}
                 aria-label={t('common.removeItem').replace('{item}', item)}
-                className="flex h-11 w-10 shrink-0 items-center justify-center text-chip-foreground"
+                className="flex h-11 w-10 shrink-0 items-center justify-center rounded-[10px] text-chip-foreground hover:bg-primary/10"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </li>
           ))}
-        </ol>
+        </ul>
       ) : null}
       {items.length < max ? (
         <div className="flex min-w-0 gap-2">

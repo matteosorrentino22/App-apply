@@ -156,12 +156,10 @@ def is_weekend_for(user, now=None):
 
 
 def collection_window_hours(user, now=None):
-    """Annunci delle ultime 24 ore; il lunedì (fuso dell'utente) 72 ore, per
-    coprire il weekend senza raccolte (A26)."""
-    if not settings.COLLECTION_WEEKEND_PAUSE:
-        return WINDOW_HOURS
-    local = (now or timezone.now()).astimezone(user_zone(user))
-    return 72 if local.weekday() == 0 else WINDOW_HOURS
+    """Annunci delle ultime 24 ore, anche il lunedì: la fonte non accetta una
+    finestra di 72 ore (solo 24 ore, 7 o 30 giorni; chiamata di prova del
+    2026-12-05), quindi la modifica di A26 è stata tolta."""
+    return WINDOW_HOURS
 
 
 def collection_done_message(user, done_at):
@@ -232,7 +230,7 @@ def run_manual_collection_for_user(user):
     `apps.cv.manual_generation`."""
     if is_weekend_for(user):
         raise CollectionWeekendPause(
-            _("Nel fine settimana non si raccoglie: lunedì la raccolta prende gli annunci degli ultimi tre giorni.")
+            _("Nel fine settimana non si raccoglie: si cercano solo annunci delle ultime 24 ore. Raccogli dal lunedì al venerdì, meglio la sera.")
         )
     with transaction.atomic():
         locked_user = User.objects.select_for_update().get(pk=user.pk)

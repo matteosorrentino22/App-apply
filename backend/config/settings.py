@@ -397,7 +397,7 @@ def _search_limit(name, default):
 
 SEARCH_LIMITS = {
     # Sprint 87 (SPEC-DELTA A22–A24): ricerche compatte. Ogni ricerca ha una
-    # lista ordinata di ruoli/parole chiave o di aziende e più città dello
+    # lista di ruoli/parole chiave o di aziende (senza priorità) e più città dello
     # stesso paese (o, solo Pro, tutto il paese); il conteggio è per ricerca.
     "free": {
         # Ricerche salvate in tutto (una sola) e attive (una sola).
@@ -434,7 +434,7 @@ SEARCH_LIMITS = {
 WISH_MAX_RESULTS = _search_limit("SEARCH_WISH_MAX_RESULTS", 30)
 WISH_DAILY_SCORED = _search_limit("SCORING_WISH_DAILY_CAP", 30)
 # Sprint 87 (A26): niente raccolte il sabato e la domenica (fuso
-# dell'utente); il lunedì gli annunci delle ultime 72 ore. Disattivabile solo
+# dell'utente); anche il lunedì 24 ore (la fonte non accetta 72 ore). Disattivabile solo
 # per gli ambienti di prova (e2e), che girano in qualunque giorno.
 # Nei test è spenta (i test girano in qualunque giorno), riaccesa con
 # `override_settings` nei test dedicati.
