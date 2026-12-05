@@ -61,14 +61,17 @@
 | `notifications-ios` | `AccountPage.jsx` (push) | Istruzioni per iPhone/iPad (Home → notifiche) |
 | *(logout)* | `App.jsx` `Topbar` | **[decisione]** Logout in Impostazioni (finestra di conferma), non più nella barra |
 
-### Sprint 87 (implementato)
+### Sprint 87 (implementato) e Sprint 88 (**da implementare**)
+
+I mockup sono stati aggiornati il 2026-12-05 all'as-is dello Sprint 87 (ruoli e aziende a chip, testo del tetto) e alle modifiche dello Sprint 88.
 
 | Mockup | Cosa mostra | Cosa cambia |
 |---|---|---|
-| `ricerche-sezione-pro`, `ricerche-sezione-free`, `ricerche-limite-5` | Nuova sezione Ricerche (4ª voce della barra) | Riquadro sul tetto giornaliero; raccolta automatica (Pro) e Lavoro dei desideri in cima; ricerche con elementi, località, tetto e interruttore; "n di 5 attive"; Free con invito al Pro e voci bloccate; avviso al superamento delle 5 attive |
-| `ricerca-ruolo-pro`, `ricerca-azienda-pro`, `ricerca-ruolo-free` | Pannello della ricerca | Nome facoltativo; ruoli o aziende **implementati a chip** come le città (contatore n / max), non come lista numerata e riordinabile del mockup: la fonte non rispetta l'ordine (modifica del 2026-12-05, SPEC-DELTA A22); riquadro sul tetto di job ("scegliamo noi i più adatti a te"); paese; **Dove**: Città (chip, contatore) o Tutto il paese (Pro, bloccato per i Free); modalità (Pro) |
-| `jobs-weekend` | Jobs nel weekend | "Raccogli" disattivato; messaggio sul weekend e consiglio di raccogliere la sera |
-| `novita-popup` | Pop-up delle novità | Punti brevi, "Da fare", pulsante verso la sezione, "Non mostrare più" |
+| `ricerche-sezione-pro`, `ricerche-sezione-free`, `ricerche-limite-5` | Sezione Ricerche (4ª voce della barra) | Raccolta automatica (Pro) e Lavoro dei desideri in cima; ricerche con elementi, località, tetto e interruttore; "n di 5 attive"; Free con invito al Pro ("Più job a ogni raccolta") e voci bloccate; avviso al superamento delle 5 attive. **Sprint 88:** tolto il riquadro "Ogni giorno valutiamo al massimo N job" |
+| `ricerca-ruolo-pro`, `ricerca-azienda-pro`, `ricerca-ruolo-free` | Pannello della ricerca | Nome facoltativo; ruoli o aziende **a chip** come le città (contatore n / max); riquadro "Riceverai al massimo N job per raccolta da questa ricerca: scegliamo noi i più adatti a te."; Dove: Città o Tutto il paese (Pro); modalità (Pro) |
+| `jobs-weekend` | Jobs nel weekend (**solo sabato e domenica**) | **Sprint 88:** un solo riquadro compatto, senza titolo né riga "ultima raccolta": "Nel weekend non vengono raccolti job, lavora su quelli raccolti nell'ultima settimana. Consiglio: raccogli la sera, quando gli annunci del giorno sono già online." "Raccogli" disattivato |
+| `jobs-prima-raccolta` (**Sprint 88**) | Jobs subito dopo la registrazione completata nel weekend | Riquadro con indicatore di attesa: "Stiamo raccogliendo i tuoi primi job, tra gli annunci degli ultimi 7 giorni. Ci vuole qualche minuto." e lista vuota "I job compariranno qui appena pronti." |
+| `novita-popup` | Pop-up delle novità | Punti brevi, "Da fare", pulsante verso la sezione, "Non mostrare più". **Sprint 88:** terzo punto senza numeri: "Ti mostriamo i job più adatti a te, già ordinati." |
 | `detail-sotto-6` | Dettaglio con punteggio sotto 6 | Una riga di spiegazione; corrispondenze e gap preparati all'apertura con indicatore di attesa |
 
 ## 5. Accesso, onboarding, legale
