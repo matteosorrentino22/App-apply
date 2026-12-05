@@ -26,6 +26,7 @@ from .views import (
     MarkApplicationDoneView,
     ReferralMessageInstructionsView,
     ReferralMessageListView,
+    ScoreDetailsView,
     UnarchiveJobView,
     UndoApplicationDoneView,
     UnfavoriteJobView,
@@ -48,6 +49,7 @@ urlpatterns = [
         name="job-filter-preset-delete",
     ),
     path("jobs/<int:pk>/", JobDetailView.as_view(), name="job-detail"),
+    path("jobs/<int:pk>/score-details/", ScoreDetailsView.as_view(), name="job-score-details"),
     path("jobs/<int:pk>/generate-cv/", GenerateCvView.as_view(), name="job-generate-cv"),
     path("jobs/<int:pk>/cv-draft/", CvDraftView.as_view(), name="job-cv-draft"),
     path(

@@ -14,7 +14,7 @@ from apps.cv.referral_message_manual_generation import REFERRAL_MESSAGE_PLAN_LIM
 from apps.jobs.import_service import IMPORT_DAILY_LIMIT
 from apps.jobs.manual_job_service import MANUAL_JOB_DAILY_LIMIT
 from apps.jobs.models import DailyQuota
-from apps.jobs.tasks import COLLECTION_DAILY_LIMIT
+from apps.jobs.tasks import COLLECTION_DAILY_LIMIT, is_weekend_for
 from apps.profiles.views import CV_IMPORT_DAILY_LIMIT
 
 
@@ -37,6 +37,8 @@ def _actions(user):
         ("manual_job", "manual_job_count", MANUAL_JOB_DAILY_LIMIT, settings.PRICE_MANUAL_JOB_EXTRA, True),
         ("collection", "collection_count", COLLECTION_DAILY_LIMIT, None, True),
         ("cv_import", "cv_import_count", CV_IMPORT_DAILY_LIMIT, None, True),
+        # Sprint 87 (A25): corrispondenze e gap preparati all'apertura dei job sotto 6.
+        ("score_details", "score_details_count", settings.SEARCH_LIMITS[user.plan]["daily_details"], None, True),
     ]
 
 
@@ -71,6 +73,15 @@ def usage_for_user(user):
     # mostra nel fuso dell'utente ("già eseguita oggi alle HH:MM").
     done_at = quota.collection_done_at if quota is not None else None
     actions["collection"]["done_at"] = done_at.isoformat() if done_at else None
+    # Sprint 87 (A26): nel weekend (fuso dell'utente) niente raccolte.
+    actions["collection"]["weekend"] = is_weekend_for(user)
+    last = (
+        DailyQuota.objects.filter(user=user, collection_done_at__isnull=False)
+        .order_by("-collection_done_at")
+        .values_list("collection_done_at", flat=True)
+        .first()
+    )
+    actions["collection"]["last_done_at"] = last.isoformat() if last else None
     # I massimali ripartono alla mezzanotte Europe/Rome (TIME_ZONE), non
     # nel fuso dell'utente (§7 tecniche).
     resets_at = timezone.make_aware(datetime.combine(now.date() + timedelta(days=1), time.min))

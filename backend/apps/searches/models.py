@@ -18,7 +18,12 @@ class SavedSearch(models.Model):
     search_type = models.CharField(
         max_length=20, choices=SearchType.choices, default=SearchType.JOB_ROLE
     )
-    keywords = models.CharField(max_length=255)
+    # Sprint 87 (SPEC-DELTA A22): ricerca compatta. `items` è la lista
+    # ordinata per priorità dei ruoli/parole chiave (Ruolo) o delle aziende
+    # (Azienda), al posto del vecchio campo `keywords` (un solo elemento);
+    # `name` è facoltativo (vuoto = il primo elemento).
+    name = models.CharField(max_length=100, blank=True, default="")
+    items = models.JSONField(default=list)
     # Città e paese separati (invece di un unico campo "location" libero) per
     # poter usare l'autocomplete geografico in UI e costruire una stringa
     # location coerente per la fonte offerte (apps.jobs.sources.apify_linkedin).
@@ -28,6 +33,9 @@ class SavedSearch(models.Model):
     # Ogni città di una ricerca in uso conta come una ricerca attiva.
     cities = models.JSONField(default=list)
     country = models.CharField(max_length=255)
+    # Sprint 87 (A22, solo Pro): tutto il paese invece delle città; verso la
+    # fonte la località è il solo paese, senza raggio.
+    whole_country = models.BooleanField(default=False)
 
     # Modalità di lavoro (Sprint 84, A18, solo Pro): filtro `workType` della
     # fonte; vuoto = qualsiasi.
@@ -55,14 +63,44 @@ class SavedSearch(models.Model):
     def city(self, value):
         self.cities = [value] if value else []
 
+    # Compatibilità (Sprint 87): `keywords` = il primo elemento; in scrittura
+    # una ricerca con un solo elemento.
+    @property
+    def keywords(self):
+        return self.items[0] if self.items else ""
+
+    @keywords.setter
+    def keywords(self, value):
+        self.items = [value] if value else []
+
+    @property
+    def label(self):
+        """Nome mostrato: il nome scelto oppure il primo elemento."""
+        return self.name or self.keywords
+
     def __str__(self):
-        return f"{self.keywords} — {', '.join(self.cities)}, {self.country}"
+        where = self.country if self.whole_country else f"{', '.join(self.cities)}, {self.country}"
+        return f"{self.label} — {where}"
 
 
 def max_cities_per_search(plan):
     """Città per ricerca secondo il piano (Sprint 84; dallo Sprint 86 da
     `settings.SEARCH_LIMITS`, configurabile dal `.env`)."""
     return settings.SEARCH_LIMITS[plan]["max_cities_per_search"]
+
+
+def max_items_per_search(plan, search_type):
+    """Ruoli (Ruolo) o aziende (Azienda) per ricerca (Sprint 87, A22)."""
+    key = "max_company_items" if search_type == SavedSearch.SearchType.COMPANY else "max_role_items"
+    return settings.SEARCH_LIMITS[plan][key]
+
+
+def max_results_per_search(search):
+    """Tetto di job della chiamata alla fonte per una ricerca (A23)."""
+    if search.is_wish:
+        return settings.WISH_MAX_RESULTS
+    key = "company_max_results" if search.search_type == SavedSearch.SearchType.COMPANY else "role_max_results"
+    return settings.SEARCH_LIMITS[search.user.plan][key]
 
 
 MAX_WISH_DESCRIPTION_LENGTH = 1000

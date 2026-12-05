@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: App-apply\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-24 21:03+0100\n"
+"POT-Creation-Date: 2026-12-05 17:26+0100\n"
 "PO-Revision-Date: 2026-11-14 17:00+0100\n"
 "Last-Translator: App-apply\n"
 "Language-Team: English\n"
@@ -499,6 +499,13 @@ msgstr ""
 msgid "Impossibile creare il job. Riprova più tardi."
 msgstr "Could not create the job. Please try again later."
 
+#: apps/jobs/score_details.py
+#, python-format
+msgid ""
+"Hai già preparato corrispondenze e gap per %(max)s offerte oggi: riprova "
+"domani."
+msgstr "You have already prepared matches and gaps for %(max)s listings today: try again tomorrow."
+
 #: apps/jobs/scoring.py
 #, python-format
 msgid ""
@@ -546,6 +553,12 @@ msgstr ""
 "Today's collection already ran on %(date)s at %(time)s. At most 1 per day."
 
 #: apps/jobs/tasks.py
+msgid ""
+"Nel fine settimana non si raccoglie: lunedì la raccolta prende gli annunci "
+"degli ultimi tre giorni."
+msgstr "There is no collection at the weekend: on Monday the collection takes the listings of the last three days."
+
+#: apps/jobs/tasks.py
 msgid "Raccolta già in corso per questo account."
 msgstr "Collection already in progress for this account."
 
@@ -564,6 +577,10 @@ msgstr "Invalid indexes."
 #: apps/jobs/views.py
 msgid "Canale non valido."
 msgstr "Invalid channel."
+
+#: apps/jobs/views.py
+msgid "Non siamo riusciti a preparare corrispondenze e gap: riprova tra poco."
+msgstr "We could not prepare matches and gaps: try again shortly."
 
 #: apps/jobs/views.py
 #, python-format
@@ -705,6 +722,19 @@ msgstr ""
 "The CV reading service is not available right now: please try again later."
 
 #: apps/searches/serializers.py
+msgid "Cercare in tutto il paese è incluso nel piano Pro."
+msgstr "Searching the whole country is included in the Pro plan."
+
+#: apps/searches/serializers.py
+msgid "Aggiungi almeno un elemento."
+msgstr "Add at least one item."
+
+#: apps/searches/serializers.py
+#, python-format
+msgid "Con il tuo piano una ricerca può avere al massimo %(max)s elementi."
+msgstr "On your plan a search can have at most %(max)s items."
+
+#: apps/searches/serializers.py
 msgid "Scegli almeno una città."
 msgstr "Choose at least one city."
 
@@ -718,8 +748,27 @@ msgid "Scegliere remoto, ibrido o in sede è incluso nel piano Pro."
 msgstr "Choosing remote, hybrid or on-site is included in the Pro plan."
 
 #: apps/searches/services.py
+msgid ""
+"Con il tuo piano puoi avere una sola ricerca: modifica quella che hai o "
+"eliminala."
+msgstr "On your plan you can have only one search: edit the one you have or delete it."
+
+#: apps/searches/services.py
 msgid "Hai raggiunto il numero massimo di ricerche salvate per il tuo piano."
 msgstr "You have reached the maximum number of saved searches for your plan."
+
+#: apps/searches/services.py
+#, python-format
+msgid ""
+"Con il tuo piano una ricerca può avere al massimo %(max)s elementi: togli "
+"gli altri per attivarla."
+msgstr "On your plan a search can have at most %(max)s items: remove the others to activate it."
+
+#: apps/searches/services.py
+msgid ""
+"Cercare in tutto il paese è incluso nel piano Pro: scegli le città per "
+"attivarla."
+msgstr "Searching the whole country is included in the Pro plan: choose the cities to activate it."
 
 #: apps/searches/services.py
 #, python-format
@@ -731,15 +780,17 @@ msgstr ""
 "activate it."
 
 #: apps/searches/services.py
-msgid "Hai raggiunto il numero massimo di ricerche attive per il tuo piano."
-msgstr "You have reached the maximum number of active searches for your plan."
-
-#: apps/searches/services.py apps/searches/wish.py
 #, python-format
 msgid ""
-"Hai raggiunto il numero massimo di città attive per il tuo piano (%(max)s)."
-msgstr ""
-"You have reached the maximum number of active cities for your plan (%(max)s)."
+"Puoi avere al massimo %(max)s ricerche attive: spegnine una per attivare "
+"questa."
+msgstr "You can have at most %(max)s active searches: turn one off to activate this one."
+
+#: apps/searches/services.py
+msgid ""
+"Con il tuo piano puoi avere una sola ricerca attiva: spegni l'altra per "
+"attivare questa."
+msgstr "On your plan you can have only one active search: turn the other off to activate this one."
 
 #: apps/searches/views.py
 msgid ""

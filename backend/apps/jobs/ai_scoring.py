@@ -60,10 +60,10 @@ SCORE_WITH_WISH_JSON_SCHEMA = {
 SCORING_SYSTEM_PROMPT = (
     "Valuti l'affinità tra il profilo master di un candidato e un'offerta di "
     "lavoro (titolo, azienda, località e descrizione). Assegni un punteggio "
-    "intero da 1 a 10 (10 = massima affinità), "
-    "elenchi i punti di affinità (score_match) e le lacune principali "
-    "(score_gaps) rispetto ai requisiti dell'offerta, con una breve "
-    "motivazione (score_reasoning).\n"
+    "intero da 1 a 10 (10 = massima affinità) con una motivazione di una "
+    "riga (score_reasoning) e, solo se il punteggio è almeno 6, elenchi i "
+    "punti di affinità (score_match) e le lacune principali (score_gaps) "
+    "rispetto ai requisiti dell'offerta.\n"
     "Come scegliere il punteggio (Sprint 46 — scala precedente 1-5, "
     "sostituita perché troppo grezza: la maggior parte dei casi convergeva "
     "sullo stesso valore intermedio). Prima di scegliere il numero, conta "
@@ -120,9 +120,12 @@ SCORING_SYSTEM_PROMPT = (
     "o lingua che è già presente nel profilo candidato riportato sopra: "
     "verifica il profilo per intero (esperienze, competenze, "
     "certificazioni, lingue, istruzione) prima di segnalarla come lacuna.\n"
-    "5. score_reasoning deve essere brevissima: massimo due frasi, circa 40 "
-    "parole in totale — va letta in pochi secondi in una lista di offerte, "
-    "non deve ripetere il contenuto di score_match/score_gaps.\n"
+    "5. score_reasoning è una sola frase, al massimo circa 25 parole: va "
+    "letta in pochi secondi in una lista di offerte e non deve ripetere il "
+    "contenuto di score_match/score_gaps.\n"
+    "5-bis. Se il punteggio è minore di 6, score_match e score_gaps devono "
+    "essere array vuoti (corrispondenze e lacune si preparano dopo, solo se "
+    "il candidato apre l'offerta).\n"
     "6. Ogni voce di score_match e score_gaps è un oggetto con due campi: "
     "`label`, cortissima (poche parole, solo il fatto, senza spiegazioni — "
     "es. \"5 anni di esperienza PM\"), e `reason`, una frase che motiva "
@@ -187,26 +190,88 @@ def _build_profile_summary(profile):
     )
 
 
-def score_job_with_claude(job, profile, wish_description=None):
-    """Chiama Claude per lo scoring di un singolo Job. Solleva l'eccezione a
-    chi chiama in caso di errore/timeout — la gestione del fallimento (Job
-    scartato per la notte, traccia in RunLog) è responsabilità di
-    `apps.jobs.scoring.score_job` (02-specifiche-tecniche-v3.md §5.1)."""
-    profile_summary = _build_profile_summary(profile)
-    # Località passata al modello dallo Sprint 68: aiuta a riconoscere la
-    # lingua di lavoro probabile e i requisiti legati alla sede.
-    job_summary = (
+# Sprint 87 (A25): descrizione accorciata (circa il 16 % degli annunci la
+# supera; si taglia circa l'8 % del testo totale) per ridurre i token in
+# ingresso; soglia del punteggio sotto cui corrispondenze e gap si preparano
+# all'apertura del dettaglio.
+SCORING_DESCRIPTION_MAX_CHARS = 6000
+DETAILS_SCORE_THRESHOLD = 6
+
+SCORE_DETAILS_JSON_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "score_match": {"type": "array", "items": _SCORE_ITEM_SCHEMA},
+        "score_gaps": {"type": "array", "items": _SCORE_ITEM_SCHEMA},
+    },
+    "required": ["score_match", "score_gaps"],
+    "additionalProperties": False,
+}
+
+SCORE_DETAILS_SYSTEM_PROMPT = (
+    "Per un'offerta di lavoro già valutata elenchi i punti di affinità "
+    "(score_match) e le lacune principali (score_gaps) tra il profilo master "
+    "del candidato e i requisiti dell'offerta. Valgono le stesse regole della "
+    "valutazione: ogni voce corrisponde a un requisito esplicito del testo "
+    "dell'offerta; non inventare competenze; non citare tra le lacune ciò che "
+    "è già nel profilo; una lingua assente dal profilo può stare solo tra le "
+    "lacune; ogni voce ha `label` cortissima e `reason` di una frase. Se la "
+    "descrizione non ha requisiti valutabili, entrambi gli array sono vuoti."
+)
+
+
+def _job_summary(job):
+    description = job.description or ""
+    if len(description) > SCORING_DESCRIPTION_MAX_CHARS:
+        description = description[:SCORING_DESCRIPTION_MAX_CHARS] + " […]"
+    return (
         f"Titolo: {job.title}\nAzienda: {job.company}\n"
-        f"Località: {job.location or 'non indicata'}\nDescrizione: {job.description}"
+        f"Località: {job.location or 'non indicata'}\nDescrizione: {description}"
     )
 
-    user_content = f"PROFILO CANDIDATO:\n{profile_summary}\n\nOFFERTA:\n{job_summary}"
+
+def _system_with_profile(prompt, profile):
+    """Sistema e profilo in un blocco con `cache_control` (Sprint 87): il
+    prefisso è uguale per tutti i job dello stesso utente in una raccolta.
+    Verificato il 2026-12-05: con Haiku 5.5 la cache si attiva (circa 4.100
+    token letti dalla cache alla seconda chiamata), con Haiku 4.5 no
+    (prefisso sotto la soglia minima del modello), senza effetti negativi."""
+    return [
+        {"type": "text", "text": prompt},
+        {"type": "text", "text": f"PROFILO CANDIDATO:\n{_build_profile_summary(profile)}", "cache_control": {"type": "ephemeral"}},
+    ]
+
+
+def score_job_with_claude(job, profile, wish_description=None, usage=None):
+    """Chiama Claude per lo scoring di un singolo Job. Solleva l'eccezione a
+    chi chiama in caso di errore/timeout — la gestione del fallimento (traccia
+    in RunLog) è responsabilità di `apps.jobs.scoring.score_job`
+    (02-specifiche-tecniche §5.9). La località è passata al modello dallo
+    Sprint 68 (lingua di lavoro probabile, requisiti legati alla sede)."""
+    user_content = f"OFFERTA:\n{_job_summary(job)}"
     if wish_description:
         user_content += f"\n\nLAVORO DEI DESIDERI DEL CANDIDATO:\n{wish_description}"
     return call_claude_structured(
         model=settings.BEDROCK_SCORING_MODEL,
-        system=SCORING_SYSTEM_PROMPT + (WISH_PROMPT_RULE if wish_description else ""),
+        system=_system_with_profile(SCORING_SYSTEM_PROMPT + (WISH_PROMPT_RULE if wish_description else ""), profile),
         user_content=user_content,
         schema=SCORE_WITH_WISH_JSON_SCHEMA if wish_description else SCORE_JSON_SCHEMA,
         max_tokens=2000,
+        usage=usage,
+    )
+
+
+def score_details_with_claude(job, profile, usage=None):
+    """Corrispondenze e gap di un job sotto 6, preparati all'apertura del
+    dettaglio (Sprint 87, A25)."""
+    user_content = (
+        f"OFFERTA:\n{_job_summary(job)}\n\n"
+        f"VALUTAZIONE GIÀ DATA: {job.score}/10 — {job.score_reasoning}"
+    )
+    return call_claude_structured(
+        model=settings.BEDROCK_SCORING_MODEL,
+        system=_system_with_profile(SCORE_DETAILS_SYSTEM_PROMPT, profile),
+        user_content=user_content,
+        schema=SCORE_DETAILS_JSON_SCHEMA,
+        max_tokens=2000,
+        usage=usage,
     )

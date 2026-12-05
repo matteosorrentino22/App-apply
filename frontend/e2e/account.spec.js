@@ -59,40 +59,50 @@ test('la schermata account mostra piano e saldo credito impostati da amministrat
   await expect(page.getByText('42,00 €')).toBeVisible()
 })
 
-// Sprint 78: le ricerche sono nella sottopagina /settings/searches; la nuova
-// ricerca si crea in un pannello, attivazione con l'interruttore della card,
-// eliminazione con conferma.
-// Sprint 84 (A17): prima il paese (elenco, nomi nella lingua dell'interfaccia),
-// poi la città; per i Free un solo campo città.
-async function addSearchFromSheet(page, keywords, city, country) {
-  await page.getByRole('button', { name: 'Nuova ricerca' }).click()
+// Sprint 87 (A21–A22): le ricerche sono nella sezione Ricerche (/searches, 4ª
+// voce della barra); la ricerca ha una lista ordinata di ruoli o aziende, il
+// paese da elenco e le città come chip (Invio per aggiungere).
+async function addSearchFromSheet(page, items, cities, country) {
+  await page.getByTestId('new-search').click()
   const sheet = page.getByRole('dialog', { name: 'Nuova ricerca' })
-  await expect(sheet.getByText('La nuova ricerca nasce disattivata')).toBeVisible()
-  await sheet.getByLabel('Parole chiave').fill(keywords)
+  const itemInput = sheet.getByRole('textbox', { name: /Ruoli o parole chiave|Aziende/ })
+  for (const item of [].concat(items)) {
+    await itemInput.fill(item)
+    await itemInput.press('Enter')
+  }
   await sheet.getByLabel('Paese', { exact: true }).selectOption({ label: country })
-  await sheet.getByLabel('Città', { exact: true }).fill(city)
-  await sheet.getByRole('button', { name: 'Aggiungi ricerca' }).click()
+  const cityInput = sheet.getByRole('textbox', { name: 'Città', exact: true })
+  for (const city of [].concat(cities)) {
+    await cityInput.fill(city)
+    await cityInput.press('Enter')
+  }
+  await sheet.getByRole('button', { name: 'Salva ricerca' }).click()
   return sheet
 }
 
 test('crea, attiva, disattiva ed elimina una ricerca salvata', async ({ page, request, baseURL }) => {
   const { email, password } = await registerUser(request, baseURL)
   await login(page, email, password)
-  await page.getByRole('link', { name: /Ricerche salvate/ }).click()
-  await expect(page).toHaveURL(/\/settings\/searches$/)
+  await page.getByRole('link', { name: 'Ricerche' }).first().click()
+  await expect(page).toHaveURL(/\/searches$/)
+  await expect(page.getByTestId('daily-cap-hint')).toContainText('al massimo 30 job')
 
   const sheet = await addSearchFromSheet(page, 'project manager', 'Milano', 'Italia')
   await expect(sheet).not.toBeVisible()
   const card = page.getByTestId('search-card')
-  await expect(card.getByText('project manager', { exact: true })).toBeVisible()
+  await expect(card.getByText('project manager', { exact: true }).first()).toBeVisible()
   await expect(card.getByText('Milano · Italia')).toBeVisible()
-  await expect(card.getByText('Disattivata')).toBeVisible()
+  await expect(card.getByText('Fino a 30 job per raccolta')).toBeVisible()
+  await expect(card.getByText('Spenta')).toBeVisible()
+  // Free: una sola ricerca in tutto, "Nuova" si disattiva.
+  await expect(page.getByTestId('new-search')).toBeDisabled()
+  await expect(page.getByTestId('active-count')).toHaveText('1 di 1')
 
   const toggle = card.getByRole('switch', { name: 'Usa la ricerca «project manager»' })
   await toggle.click()
-  await expect(card.getByText('In uso')).toBeVisible()
+  await expect(card.getByText('Attiva', { exact: true })).toBeVisible()
   await toggle.click()
-  await expect(card.getByText('Disattivata')).toBeVisible()
+  await expect(card.getByText('Spenta')).toBeVisible()
 
   await card.getByRole('button', { name: 'Elimina', exact: true }).click()
   const modal = page.getByRole('dialog', { name: 'Eliminare la ricerca?' })
@@ -102,35 +112,19 @@ test('crea, attiva, disattiva ed elimina una ricerca salvata', async ({ page, re
   await modal.getByRole('button', { name: 'Elimina', exact: true }).click()
   await expect(page.getByText('Milano · Italia')).not.toBeVisible()
   await expect(page.getByText('Nessuna ricerca salvata.')).toBeVisible()
-
-  // Indietro del browser: si torna all'elenco delle Impostazioni.
-  await page.goBack()
-  await expect(page).toHaveURL(/\/settings$/)
-  await expect(page.getByRole('heading', { name: 'Impostazioni', level: 1 })).toBeVisible()
+  await expect(page.getByTestId('new-search')).toBeEnabled()
+  // Free: blocchi Pro e invito.
+  await expect(page.getByTestId('searches-upsell')).toContainText('5 ricerche attive invece di 1')
 })
 
-test('mostra il messaggio del limite di piano oltre le ricerche salvate consentite', async ({
-  page,
-  request,
-  baseURL,
-}) => {
-  const { email, password, token } = await registerUser(request, baseURL)
-
-  // Piano Free di default: 10 ricerche salvate massime (services.PLAN_LIMITS).
-  for (let i = 0; i < 10; i += 1) {
-    await request.post(`${baseURL}/api/searches/`, {
-      headers: { Authorization: `Token ${token}` },
-      data: { keywords: `developer ${i}`, cities: ['Roma'], country: 'Italy' },
-    })
-  }
-
+test('il vecchio indirizzo delle ricerche porta alla sezione Ricerche', async ({ page, request, baseURL }) => {
+  const { email, password } = await registerUser(request, baseURL)
   await login(page, email, password)
   await page.goto('/settings/searches')
-
-  const sheet = await addSearchFromSheet(page, 'developer', 'Roma', 'Italia')
-  await expect(
-    sheet.getByText('Hai raggiunto il numero massimo di ricerche salvate per il tuo piano.'),
-  ).toBeVisible()
+  await expect(page).toHaveURL(/\/searches$/)
+  await expect(page.getByRole('heading', { name: 'Ricerche', level: 1 })).toBeVisible()
+  await page.goto('/settings')
+  await expect(page.getByTestId('settings-searches')).toHaveCount(0)
 })
 
 test('le impostazioni persistono dopo il reload della pagina', async ({ page, request, baseURL }) => {
@@ -230,19 +224,22 @@ test('privacy e sicurezza: link diretto, password, documenti, eliminazione accou
   await expect(page).toHaveURL(/\/settings$/)
 })
 
+// Sprint 87 (A21, A26): la raccolta automatica è nella sezione Ricerche, dal lunedì al venerdì.
 test('raccolta automatica nell’elenco: bloccata per i Free, attivabile dai Pro con l’orario', async ({ page, request, baseURL }) => {
   const free = await registerUser(request, baseURL)
   await login(page, free.email, free.password)
+  await page.goto('/searches')
   const row = page.getByTestId('settings-auto-collection')
-  await expect(row).toContainText('Solo piano Pro')
+  await expect(row).toContainText('Ogni sera, senza aprire l’app')
   await expect(row.getByRole('switch', { name: 'Raccolta automatica' })).toBeDisabled()
 
   const pro = await registerUser(request, baseURL)
   setAccount(pro.email, { plan: 'pro', credit: '0' })
   await login(page, pro.email, pro.password)
+  await page.goto('/searches')
   const proRow = page.getByTestId('settings-auto-collection')
   await proRow.getByRole('switch', { name: 'Raccolta automatica' }).click()
-  await expect(proRow).toContainText('Ogni giorno alle 07:00')
+  await expect(proRow).toContainText('Dal lunedì al venerdì alle 07:00')
   await expect(proRow.getByRole('combobox', { name: 'Orario di avvio' })).toHaveText('07:00')
 })
 
@@ -316,12 +313,12 @@ test.describe('barre in basso su mobile', () => {
     await tabbar.getByRole('link', { name: 'Impostazioni' }).click()
     await expect(page).toHaveURL(/\/settings$/)
 
-    await page.goto('/settings/searches')
-    await expect(tabbar).toBeVisible()
-    await expect(bar.getByRole('button', { name: 'Nuova ricerca' })).toBeVisible()
-    const searchBar = await bar.boundingBox()
-    const searchTab = await tabbar.boundingBox()
-    expect(searchBar.y + searchBar.height).toBeLessThanOrEqual(searchTab.y + 1)
+    // Sprint 87: le Ricerche sono la 4ª voce della barra; "Nuova" è nella testata.
+    await tabbar.getByRole('link', { name: 'Ricerche' }).click()
+    await expect(page).toHaveURL(/\/searches$/)
+    await expect(tabbar.getByRole('link')).toHaveCount(4)
+    await expect(page.getByTestId('new-search')).toBeVisible()
+    await expect(bar).toHaveCount(0)
   })
 })
 
@@ -392,55 +389,96 @@ sync_wish_searches(w)
   })
 }
 
-test('Pro: ricerca su più città con modalità; le città contano come ricerche attive', async ({ page, request, baseURL }) => {
+// Sprint 87 (A22–A23): ricerca compatta Pro con più ruoli in ordine di
+// priorità, più città o tutto il paese, modalità; il tetto di job nel pannello
+// e sulla card; il conteggio è per ricerca ("n di 5 attive").
+test('Pro: ricerca compatta con ruoli in ordine, città, tutto il paese e modalità', async ({ page, request, baseURL }) => {
   test.setTimeout(60000)
   const { email, password } = await registerUser(request, baseURL)
   setAccount(email, { plan: 'pro', credit: '0' })
   await login(page, email, password)
-  await page.goto('/settings/searches')
-  await expect(page.getByTestId('active-cities')).toContainText('0 di 50')
+  await page.goto('/searches')
+  await expect(page.getByTestId('active-count')).toHaveText('0 di 5 attive')
+  await expect(page.getByTestId('daily-cap-hint')).toContainText('al massimo 150 job')
 
-  await page.getByRole('button', { name: 'Nuova ricerca' }).click()
+  await page.getByTestId('new-search').click()
   const sheet = page.getByRole('dialog', { name: 'Nuova ricerca' })
-  await sheet.getByLabel('Parole chiave').fill('product manager')
+  await sheet.getByLabel('Nome della ricerca').fill('Prodotto')
+  const items = sheet.getByRole('textbox', { name: 'Ruoli o parole chiave' })
+  for (const role of ['Product Owner', 'Product Manager', 'Business Analyst']) {
+    await items.fill(role)
+    await items.press('Enter')
+  }
+  await expect(sheet.getByTestId('search-items-count')).toHaveText('3 / 5')
+  await sheet.getByRole('button', { name: 'Sposta su «Product Manager»' }).click()
+  await sheet.getByRole('button', { name: 'Rimuovi Business Analyst' }).click()
+  await expect(sheet.getByRole('list', { name: 'Ruoli o parole chiave' }).getByRole('listitem').first()).toContainText('Product Manager')
+  await expect(sheet.getByTestId('search-cap-hint')).toContainText('al massimo 100 job')
   await sheet.getByLabel('Paese', { exact: true }).selectOption({ label: 'Italia' })
   const adder = sheet.getByRole('textbox', { name: 'Città', exact: true })
-  for (const city of ['Milan', 'Turin', 'Bologna']) {
+  for (const city of ['Milan', 'Turin']) {
     await adder.fill(city)
     await adder.press('Enter')
   }
-  await expect(sheet.getByText('3 / 5')).toBeVisible()
-  await sheet.getByRole('button', { name: 'Rimuovi Bologna' }).click()
+  await expect(sheet.getByText('2 / 10')).toBeVisible()
   await sheet.getByRole('radiogroup', { name: 'Modalità di lavoro' }).getByText('Ibrido', { exact: true }).click()
-  await expect(sheet.getByRole('radio', { name: 'Ibrido' })).toBeChecked()
-  await sheet.getByRole('button', { name: 'Aggiungi ricerca' }).click()
+  await sheet.getByRole('button', { name: 'Salva ricerca' }).click()
   await expect(sheet).not.toBeVisible()
 
   const card = page.getByTestId('search-card')
+  await expect(card.getByText('Prodotto', { exact: true })).toBeVisible()
+  await expect(card.getByText('Product Manager, Product Owner')).toBeVisible()
   await expect(card.getByText('Milan, Turin · Italia')).toBeVisible()
+  await expect(card.getByText('Fino a 100 job per raccolta')).toBeVisible()
   await expect(card.getByText('Ibrido')).toBeVisible()
-  await card.getByRole('switch', { name: 'Usa la ricerca «product manager»' }).click()
-  await expect(card.getByText('In uso')).toBeVisible()
-  await expect(page.getByTestId('active-cities')).toContainText('2 di 50')
-  await page.goto('/settings')
-  await expect(page.getByTestId('settings-searches')).toContainText('2 città attive su 50')
+  await card.getByRole('switch', { name: 'Usa la ricerca «Prodotto»' }).click()
+  await expect(card.getByText('Attiva', { exact: true })).toBeVisible()
+  await expect(page.getByTestId('active-count')).toHaveText('1 di 5 attive')
+
+  // Tutto il paese: niente città, località = il paese.
+  await card.getByRole('button', { name: 'Modifica' }).click()
+  const edit = page.getByRole('dialog', { name: 'Modifica ricerca' })
+  await edit.getByRole('radiogroup', { name: 'Dove' }).getByText('Tutto il paese', { exact: true }).click()
+  await expect(edit.getByRole('textbox', { name: 'Città', exact: true })).toHaveCount(0)
+  await edit.getByRole('button', { name: 'Salva', exact: true }).click()
+  await expect(card.getByText('Tutto il paese · Italia')).toBeVisible()
 })
 
-test('Free: una città per ricerca e modalità bloccata; lavoro dei desideri bloccato', async ({ page, request, baseURL }) => {
+test('Pro: oltre 5 ricerche attive compare l’avviso e la sesta resta spenta', async ({ page, request, baseURL }) => {
+  const { email, password, token } = await registerUser(request, baseURL)
+  setAccount(email, { plan: 'pro', credit: '0' })
+  for (let i = 0; i < 6; i += 1) {
+    const created = await request.post(`${baseURL}/api/searches/`, {
+      headers: { Authorization: `Token ${token}` },
+      data: { items: [`Ruolo ${i}`], cities: ['Milan'], country: 'Italy' },
+    })
+    const { id } = await created.json()
+    if (i < 5) await request.post(`${baseURL}/api/searches/${id}/activate/`, { headers: { Authorization: `Token ${token}` } })
+  }
+  await login(page, email, password)
+  await page.goto('/searches')
+  await expect(page.getByTestId('active-count')).toHaveText('5 di 5 attive')
+  await page.getByRole('switch', { name: 'Usa la ricerca «Ruolo 5»' }).click()
+  await expect(page.getByText('Hai già 5 ricerche attive.')).toBeVisible()
+  await expect(page.getByRole('switch', { name: 'Usa la ricerca «Ruolo 5»' })).toHaveAttribute('aria-checked', 'false')
+})
+
+test('Free: un ruolo, città e niente tutto il paese né modalità; lavoro dei desideri bloccato', async ({ page, request, baseURL }) => {
   const { email, password } = await registerUser(request, baseURL)
   await login(page, email, password)
-  await page.goto('/settings/searches')
-  await page.getByRole('button', { name: 'Nuova ricerca' }).click()
+  await page.goto('/searches')
+  await page.getByTestId('new-search').click()
   const sheet = page.getByRole('dialog', { name: 'Nuova ricerca' })
-  await expect(sheet.getByText('Con Pro puoi cercare in 5 città per ricerca.', { exact: false })).toBeVisible()
-  await expect(sheet.getByText('Scegliere remoto, ibrido o in sede è incluso nel piano Pro.')).toBeVisible()
+  await expect(sheet.getByTestId('search-items-count')).toHaveText('0 / 1')
+  await expect(sheet.getByTestId('search-cap-hint')).toContainText('al massimo 30 job')
+  await expect(sheet.getByRole('radio', { name: 'Tutto il paese' })).toBeDisabled()
   await expect(sheet.getByRole('radio', { name: 'Remoto' })).toBeDisabled()
+  await expect(sheet.getByText('Con Pro: fino a 5 ruoli o 20 aziende, 10 città o tutto il paese, modalità di lavoro.')).toBeVisible()
   await page.keyboard.press('Escape')
 
-  await page.goto('/settings')
-  await expect(page.getByTestId('settings-wish')).toContainText('Solo piano Pro')
+  await expect(page.getByTestId('settings-wish')).toContainText('Descrivi il lavoro che vorresti')
   await page.getByTestId('settings-wish').click()
-  await expect(page).toHaveURL(/\/settings\/wish$/)
+  await expect(page).toHaveURL(/\/searches\/wish$/)
   await expect(page.getByTestId('wish-locked')).toContainText('Incluso nel piano Pro')
   await expect(page.getByLabel('Descrivi il lavoro che vorresti')).toHaveCount(0)
   // "Scopri Pro" porta alla pagina dei limiti e del piano.
@@ -453,13 +491,13 @@ test('Pro: lavoro dei desideri senza keyword visibili, interruttore e ricerca na
   setAccount(email, { plan: 'pro', credit: '0' })
   seedWish(email)
   await login(page, email, password)
-  await page.goto('/settings')
-  await expect(page.getByTestId('settings-wish')).toContainText('Attivo · Milan, Turin')
+  await page.goto('/searches')
+  await expect(page.getByTestId('settings-wish')).toContainText('Attivo · Milan, Turin · in più alle ricerche attive')
   await page.getByTestId('settings-wish').click()
 
   await expect(page.getByLabel('Descrivi il lavoro che vorresti')).toHaveValue('Product manager in una fintech')
   await expect(page.getByText('30 / 1000')).toBeVisible()
-  await expect(page.getByText('2 / 5')).toBeVisible()
+  await expect(page.getByText('2 / 10')).toBeVisible()
   await expect(page.getByTestId('wish-changes-left')).toContainText('5 di 5')
   await expect(page.locator('body')).not.toContainText('Keyword Segreta E2E')
   // Nessuna modifica: "Salva" non serve.
@@ -471,10 +509,9 @@ test('Pro: lavoro dei desideri senza keyword visibili, interruttore e ricerca na
   await expect(toggle).toHaveAttribute('aria-checked', 'false')
 
   // La ricerca nascosta non compare tra le ricerche salvate.
-  await page.goto('/settings/searches')
+  await page.goto('/searches')
   await expect(page.getByText('Nessuna ricerca salvata.')).toBeVisible()
   await expect(page.locator('body')).not.toContainText('Keyword Segreta E2E')
-  await page.goto('/settings')
   await expect(page.getByTestId('settings-wish')).toContainText('Spento')
 })
 
@@ -497,4 +534,24 @@ test('dimensione del testo: Grande ingrandisce tutta l\'app e resta sul disposit
 
   await page.getByRole('radio', { name: 'Normale' }).click()
   await expect.poll(() => page.evaluate(() => document.documentElement.style.zoom)).toBe('')
+})
+
+
+// Sprint 87 (A27): pop-up delle novità per chi era già registrato.
+test('pop-up delle novità: compare a chi c’era già, "Non mostrare più" lo toglie', async ({ page, request, baseURL }) => {
+  const { email, password } = await registerUser(request, baseURL)
+  execFileSync('.venv/bin/python', ['manage.py', 'shell'], {
+    cwd: BACKEND_DIR,
+    env: BACKEND_ENV,
+    input: `from django.contrib.auth import get_user_model\nget_user_model().objects.filter(email="${email}").update(news_dismissed_version=0)\n`,
+  })
+  await login(page, email, password)
+  const dialog = page.getByTestId('news-dialog')
+  await expect(dialog).toContainText('Le ricerche hanno una sezione tutta loro')
+  await expect(dialog).toContainText('le tue ricerche sono state spente')
+  await dialog.getByRole('button', { name: 'Non mostrare più' }).click()
+  await expect(dialog).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Impostazioni', level: 1 })).toBeVisible()
+  await expect(page.getByTestId('news-dialog')).toHaveCount(0)
 })

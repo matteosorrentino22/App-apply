@@ -1,6 +1,6 @@
 # Sprint 87 — Sezione Ricerche, ricerche compatte, tetti di job, weekend, novità
 
-> **Periodo:** 2026-12-05 · **Branch:** `sprint-87-ricerche-compatte` (da `main` al commit 0879c5d, mai su `main`) · **Stato:** **progettato e approvato (mockup), da implementare**; merge e deploy non fatti.
+> **Periodo:** 2026-12-05 · **Branch:** `sprint-87-ricerche-compatte` (da `main` al commit 0879c5d, mai su `main`) · **Copia di lavoro:** `/root/App-apply-dev` · **Stato:** **implementato**; test backend ed e2e verdi (vedi Verifica); **da fare prima del rilascio:** credito della fonte, nuova chiave nel `.env` del VPS e chiamata di prova (Parte 3); merge e deploy non fatti.
 
 ## Input
 Il committente vuole (1) separare le ricerche dalle Impostazioni in una sezione propria e (2) ridurre i costi: le raccolte sono ferme dal 04/12 per il credito della fonte esaurito, e con i limiti attuali (Pro 50 città attive, 150 job per chiamata) un Pro al massimo costerebbe circa 15 $/mese di fonte e circa 160 $/mese di scoring AI, contro un abbonamento Pro previsto di circa 19,90 €. Obiettivo: circa **10 € al mese** per un Pro che usa tutto. L'automazione delle candidature è un tema successivo, fuori da questo sprint.
@@ -59,3 +59,65 @@ Decisioni: `Docs/design/SPEC-DELTA.md` **A21–A27**. Mockup approvati in `Docs/
 5. **Fuso e weekend:** utenti in fusi diversi; la raccolta automatica di venerdì sera dopo la mezzanotte locale cade di sabato.
 6. **Unione delle ricerche nella migrazione:** nomi delle ricerche unite e ordine degli elementi.
 7. **Dettaglio sotto 6 all'apertura:** tempo di attesa e costo se l'utente apre molti job bassi; eventuale limite giornaliero.
+
+## Decisioni prese col committente prima del codice (2026-12-05)
+- **Seniority:** scarto solo i casi molto lontani: stage/tirocinio con 3 o più anni di esperienza nel profilo, junior/entry level con 8 o più, ruoli direttivi (Head of, Director, VP, Chief…) con meno di 4; anni richiesti dalla fonte (`yearsOfExperience`) che superano di oltre 6 quelli del profilo. Anni del profilo dalle date delle esperienze (sovrapposizioni una volta); senza date nessuno scarto.
+- **Pre-punteggio:** pesi in un solo dizionario (`apps/jobs/screening.py`): titolo ↔ elementi della ricerca fino a 40; titolo ↔ ruoli del profilo fino a 20; competenze e tecnologie nel titolo (5 l'una, max 15) e nella descrizione (1 l'una, max 15); parole del desiderio fino a 10; seniority vicina +5 / lontana −5; candidati < 25 +5, > 200 −3; ultime 24 ore +3. Prima i job delle ricerche per azienda.
+- **Doppioni:** titolo + azienda normalizzati (minuscole, senza accenti, punteggiatura e diciture di genere), nella raccolta e rispetto ai job degli ultimi 14 giorni; resta la deduplica per id.
+- **Migrazione:** Pro unite per tipo, paese e modalità, attive e spente separatamente; elementi nell'ordine di creazione (prima quelli delle attive); oltre il massimale una ricerca in più; oltre 10 città → tutto il paese (OK del committente); restano attive le 5 che contengono più ricerche attive, a parità la più vecchia; nome vuoto. Free tutte spente.
+- **Dettaglio sotto 6:** limite giornaliero dal `.env`, Pro 30 e Free 10, con un messaggio oltre il limite.
+- **RunLog:** conteggi (ricevuti, doppioni, seniority, oltre il tetto, valutati) e token dello scoring.
+- **Costo:** per ora i tetti restano quelli della scheda; verifiche su Haiku 5.5, descrizione accorciata e cache (sotto); `BEDROCK_SCORING_MODEL` non cambiato.
+
+## Misure del costo dello scoring (2026-12-05)
+- **Haiku 5.5 su Bedrock in Europa:** disponibile (`eu.anthropic.claude-haiku-5-5`, profilo di inferenza europeo; anche `global.`).
+- **Confronto su 19 job reali** (stesso prompt, profili veri, nulla salvato): Haiku 4.5 in media 4.354 token in ingresso e 775 in uscita, circa 0,8 centesimi per job a listino Anthropic; Haiku 5.5 5.797 in ingresso (tokenizer diverso) e 797 in uscita, circa 0,1 centesimi a listino (circa un decimo; i prezzi Bedrock vanno verificati). Punteggi: Haiku 5.5 in media 0,8 più basso, 8 uguali, 13 su 19 entro ±1, uno oltre ±2 (una "candidatura spontanea" senza requisiti: 6 → 3, più corretto). Spiegazioni più brevi (30 parole contro 44) e più precise sul motivo del punteggio; modalità di lavoro "non indicata" più spesso (6 contro 2), cioè meno dedotta. Un ritentativo per schema con Haiku 4.5, nessuno con 5.5.
+- **Descrizione a 6.000 caratteri:** il 16 % degli annunci recenti la supera; si taglia circa l'8 % del testo totale.
+- **Cache del prompt:** con Haiku 4.5 non si attiva (prefisso di sistema e profilo di circa 3.000 token, sotto la soglia del modello); con Haiku 5.5 sì (circa 4.100 token letti dalla cache alla seconda chiamata). Il profilo è comunque nel blocco in cache: non costa nulla con 4.5 e aiuta se si passa a 5.5.
+- **Stima per un Pro al massimo** (22 giorni, tetti della scheda, circa 60 % dei job sotto 6): fonte circa 10 $ al mese (5 chiamate × (0,02 + 100 × 0,0007)); scoring con Haiku 4.5 circa 21 $ al mese, con Haiku 5.5 circa 1–2 $. L'obiettivo di 10 € al mese si raggiunge solo con Haiku 5.5 o con tetti più bassi: decisione del committente.
+
+## Implementazione
+**Backend**
+- `config/settings.py`: `SEARCH_LIMITS` per piano (salvate, attive, elementi, città, tutto il paese, tetti per tipo, job valutati al giorno, dettagli al giorno), `WISH_MAX_RESULTS`, `WISH_DAILY_SCORED`, `COLLECTION_WEEKEND_PAUSE` (spenta nei test); tutto dal `.env`.
+- `SavedSearch`: `name`, `items` (al posto di `keywords`, property di compatibilità), `whole_country`; migrazioni `searches/0005` (campi e copia), `0006` (unione, job e filtri salvati ricollegati), `0007` (via `keywords`). `services.py` con conteggio per ricerca, nessuno spegnimento automatico, `check_search_fits_plan`, `limits_payload`; ricerca nascosta del desiderio unica con le keyword come elementi; il desiderio è in più alle attive. Admin con nome ed elementi.
+- Fonte: una chiamata per ricerca (`build_payloads`), `locations`, tutto il paese senza raggio, tetto della ricerca, finestra di 72 ore il lunedì; costanti `ITEMS_STRATEGY`, `LOCATIONS_FIELD`, `country_wide_locations()` per adattarsi alla chiamata di prova; livello ed anni richiesti dell'offerta per lo screening.
+- `apps/jobs/screening.py` e `collection.py`: doppioni, seniority, ordine, tetti; solo i job tenuti vengono creati. RunLog con i conteggi e i token (`call_claude_structured(usage=…)`).
+- Scoring in due tempi: prompt con una riga di motivazione e liste vuote sotto 6, `Job.score_details_pending`, `POST /api/jobs/<id>/score-details/` con `DailyQuota.score_details_count` (429 oltre il limite, 502 se l'AI non risponde); descrizione accorciata; sistema e profilo in un blocco con `cache_control`.
+- Weekend: manuale 409 con `code: "weekend"`, automatica saltata, `usage` con `weekend` e `last_done_at`.
+- Novità: `User.news_dismissed_version` (default = versione in vigore, 0 per gli utenti esistenti con la migrazione `accounts/0013`), `news_version` in `/me`, `POST /api/accounts/news/dismiss/`, `apps/accounts/news.py`.
+- 11 messaggi nuovi tradotti in inglese.
+
+**Frontend**
+- Barra a 4 voci; sezione Ricerche (`pages/searches/`) con riquadro del tetto, raccolta automatica e desiderio (Pro in cima; Free bloccati con l'invito), card, "n di 5 attive", avviso del massimale, pannello con nome, lista ordinata (`ItemsListField`), riquadro del tetto, Dove (Città / Tutto il paese), modalità. Impostazioni senza il gruppo Ricerca job; vecchi indirizzi reindirizzati.
+- Lista: weekend con "Raccogli" disattivato, messaggio e ultima raccolta; pannello di raccolta disattivato nel weekend; testi "Dal lunedì al venerdì".
+- Dettaglio: corrispondenze e gap preparati all'apertura dei job sotto 6 con l'indicatore.
+- Pop-up delle novità (`NewsDialog`) con i testi in it/en.
+
+## Punti da verificare in revisione — risposte
+1. **Ordine e tetto alla fonte:** da verificare con la chiamata di prova; le alternative sono già nel codice (una chiamata per elemento con il tetto diviso, una per località, località diverse per il solo paese).
+2. **Costo reale:** stima sopra; dopo il rilascio i token e i conteggi sono nel RunLog di ogni raccolta.
+3. **Seniority:** regole prudenti, numero di scarti nel RunLog (`scartati_seniority`).
+4. **Job oltre il tetto:** contati nel RunLog (`oltre_tetto`).
+5. **Fuso e weekend:** vale il giorno locale nel momento in cui parte la raccolta; un'automatica dopo la mezzanotte del venerdì è di sabato e viene saltata.
+6. **Unione nella migrazione:** nome vuoto, ordine come sopra; provata sulla copia dei dati di produzione.
+7. **Dettaglio sotto 6:** limite giornaliero Pro 30 / Free 10.
+
+## Verifica
+- **Migrazione sulla copia del backup di produzione del 2026-12-05** (database usa e getta, poi cancellato): la prima versione falliva su PostgreSQL ("pending trigger events": modifica della tabella nella stessa transazione delle cancellazioni), quindi è stata divisa in tre migrazioni. Risultato: Pro da 65 a 24 ricerche (attive per utente da 0 a 5), Free 9 tutte spente, ricerche nascoste del desiderio da 4 a 2, nessun job collegato a una ricerca cancellata, il pop-up comparirà a tutti i 14 utenti; ritorno indietro alla `searches/0004` riuscito.
+- Backend: **544 test OK** (`DJANGO_DEBUG=true`, `REGISTRATION_INVITE_CODE=` vuoto), 20 nuovi in `apps/searches/test_sprint87.py`; i test delle regole superate (città attive, gruppi della fonte, nessun tetto, spegnimento automatico sul Free, liste sotto 6) sono stati aggiornati. `makemigrations --check` senza differenze; catalogo inglese senza voci `fuzzy`.
+- Frontend: build OK, `oxlint` 0 errori (9 warning, gli stessi), 707 chiavi presenti in it ed en.
+- **E2e** sullo stack usa e getta (`COLLECTION_WEEKEND_PAUSE=false`, un worker, runner limitato). Suite completa (Chromium più `layout.spec.js` su iPhone 13 e iPhone SE): **97 su 99**; dopo le due correzioni sotto `job-list.spec.js` **30 su 30**. I due fallimenti erano veri:
+  - "il filtro ricerca è multi-selezione" creava due ricerche per un utente Free, che dallo Sprint 87 ne ha una sola: il test ora usa un Pro;
+  - "salvare, applicare e rimuovere un filtro preferito" falliva sempre: React Router passa alla funzione di `setSearchParams` i parametri dell'ultimo render, quindi con più clic ravvicinati nel pannello Filtri l'ultimo cancellava i precedenti (difetto presente da prima, ora visibile a ogni giro). Corretto in `JobListPage` ripartendo dagli ultimi parametri scritti finché il render non li raggiunge.
+- **Memoria e produzione:** per la suite completa `web`, `worker` e `beat` di produzione sono stati fermati dalle 16:44:36 alle 17:09:34 UTC (circa 25 minuti, consenso del committente; nessun task Celery né raccolta in corso), poi riavviati da `docker-compose.prod.yml` con home e API a 200. Memoria usata al massimo 2,3 GB su 3,9.
+
+## Da fare prima del rilascio
+- Credito della fonte e nuova chiave in `.env` del VPS (mai nel repository).
+- **Chiamata di prova** (Parte 3): più elementi e due località, poi il solo "Italy", `maxItems` 20; verificare ordine delle combinazioni, riempimento del tetto e solo paese; se serve, cambiare `ITEMS_STRATEGY`, `LOCATIONS_FIELD` o `country_wide_locations()` in `apps/jobs/sources/apify_linkedin.py`. Verificare anche che `publishedAt` accetti `r259200` (72 ore del lunedì).
+- Rilascio secondo `DEPLOY.md` §4.12 (backup, migrazioni `accounts/0013`, `jobs/0025`, `searches/0005`–`0007`).
+
+## Da provare dal telefono (dopo il rilascio)
+- Barra a 4 voci e sezione Ricerche (Pro e Free); pannello della ricerca con riordino degli elementi, "Tutto il paese", tetto; avviso alla sesta ricerca attiva.
+- Pop-up delle novità al primo accesso, "Non mostrare più".
+- Sabato o domenica: "Raccogli" disattivato con il messaggio.
+- Dettaglio di un job sotto 6: "Stiamo preparando corrispondenze e gap…".

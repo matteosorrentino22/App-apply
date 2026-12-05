@@ -589,7 +589,7 @@ class DataExportTests(APITestCase):
         self.assertEqual(len(data["legal_acceptances"]), 3)
         self.assertEqual(data["profile"]["summary"], "Sommario mine")
         self.assertEqual(data["profile"]["experiences"][0]["company"], "Azienda mine")
-        self.assertEqual(data["saved_searches"][0]["keywords"], "ricerca mine")
+        self.assertEqual(data["saved_searches"][0]["items"], ["ricerca mine"])
         self.assertEqual(data["jobs"][0]["score"], 8)
         self.assertEqual(data["jobs"][0]["score_gaps"], ["gap"])
         self.assertEqual(data["cv_documents"][0]["content_json"], {"summary": "cv mine"})

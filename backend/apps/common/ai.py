@@ -21,10 +21,14 @@ class StructuredOutputError(Exception):
     """Il modello non ha rispettato lo schema richiesto nemmeno dopo i retry."""
 
 
-def call_claude_structured(model, system, user_content, schema, max_tokens, effort=None):
+def call_claude_structured(model, system, user_content, schema, max_tokens, effort=None, usage=None):
     """Chiama Claude via Bedrock e restituisce l'output validato contro
     `schema` (dict), forzando la chiamata al tool `_OUTPUT_TOOL_NAME` invece
-    di usare l'output strutturato nativo (vedi sopra)."""
+    di usare l'output strutturato nativo (vedi sopra).
+
+    `system` può essere una stringa o una lista di blocchi (per la cache del
+    prompt, Sprint 87). Se `usage` è una lista, vi si aggiunge un dict con i
+    token di ogni chiamata (anche dei tentativi falliti) per il RunLog."""
     client = AnthropicBedrock(aws_region=settings.AWS_BEDROCK_REGION)
     extra = {"output_config": {"effort": effort}} if effort else {}
     last_error = None
@@ -52,6 +56,16 @@ def call_claude_structured(model, system, user_content, schema, max_tokens, effo
             ],
             tool_choice={"type": "tool", "name": _OUTPUT_TOOL_NAME},
         )
+        if usage is not None:
+            u = response.usage
+            usage.append(
+                {
+                    "input": u.input_tokens or 0,
+                    "output": u.output_tokens or 0,
+                    "cache_read": getattr(u, "cache_read_input_tokens", 0) or 0,
+                    "cache_write": getattr(u, "cache_creation_input_tokens", 0) or 0,
+                }
+            )
         block = next(b for b in response.content if b.type == "tool_use")
         try:
             jsonschema.validate(block.input, schema)

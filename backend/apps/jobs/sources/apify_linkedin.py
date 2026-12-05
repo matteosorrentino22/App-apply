@@ -33,11 +33,34 @@ LINKEDIN_GUEST_TIMEOUT_SECONDS = 15
 REQUEST_TIMEOUT_SECONDS = 180
 MAX_ATTEMPTS = 2
 
-# 150 è il minimo consentito dall'actor quando si usa la fatturazione
-# pay-per-result (sotto quella soglia il campo verrebbe comunque forzato a
-# 150 dall'actor stesso): è quindi anche il valore più economico possibile,
-# usato su ogni chiamata per limitare la spesa (sprint-39).
+# Sprint 87 (SPEC-DELTA A23): una chiamata per ricerca, con `maxItems` =
+# tetto della ricerca (Ruolo Pro 100 / Free 30, Azienda Pro 150 / Free 50,
+# Lavoro dei desideri 30, dal `.env`). Costo misurato il 2026-12-05: circa
+# 0,02 $ di avvio per chiamata (anche con 0 job) più circa 0,0007 $ per job
+# restituito; nessun minimo di 150 risultati (era scritto qui per errore).
+# Limite di sicurezza della fonte, mai superato dai tetti.
 MAX_ITEMS_PER_CALL = 150
+
+# Scelte da confermare con la chiamata di prova prima del rilascio (scheda
+# dello Sprint 87, Parte 3). Basta cambiare queste costanti:
+# - `LOCATIONS_FIELD`: "locations" manda la lista di località in una sola
+#   chiamata; "location" (campo vecchio, una sola località) fa una chiamata
+#   per località.
+# - `ITEMS_STRATEGY`: "single_call" manda tutti gli elementi in una chiamata;
+#   "per_item" fa una chiamata per elemento, con il tetto diviso tra gli
+#   elementi in ordine di priorità (utile se la fonte riempie il tetto con il
+#   primo elemento).
+# - `country_wide_locations()`: località per "tutto il paese" (oggi il solo
+#   paese in inglese, per esempio "Italy").
+# - `WINDOW_TO_PUBLISHED_AT`: finestra degli annunci (il lunedì 72 ore).
+LOCATIONS_FIELD = "locations"
+ITEMS_STRATEGY = "single_call"
+WINDOW_TO_PUBLISHED_AT = {24: "r86400", 72: "r259200"}
+
+
+def country_wide_locations(country):
+    return [country]
+
 
 # Sprint 84: raggio intorno a ogni città (valori ammessi dalla fonte: 5, 10,
 # 15, 25, 50 miglia) e modalità di lavoro nel formato della fonte.
@@ -90,105 +113,104 @@ class ApifyLinkedInSource:
         return offers
 
     def fetch_groups(self, searches, window_hours):
-        """Una chiamata per gruppo (tipo × città × paese × modalità, Sprint 84). Un errore su un
-        gruppo non fa perdere gli altri (Sprint 68): ogni elemento del
-        risultato è `{"label", "offers", "error"}`, con `error` = eccezione
-        del gruppo fallito (dopo i retry) e `offers` vuota in quel caso.
-        Ogni offerta porta `saved_search_id`, la ricerca del gruppo che l'ha
-        prodotta quando è individuabile (None altrimenti)."""
+        """Una chiamata per ricerca attiva (Sprint 87, A23, al posto dei gruppi
+        per tipo × città dello sprint-39). Un errore su una ricerca non fa
+        perdere le altre (Sprint 68): ogni elemento del risultato è
+        `{"label", "offers", "error", "search"}`. Ogni offerta porta
+        `saved_search_id` (la ricerca della chiamata) e `search_type`."""
         results = []
-        for group in self._group_by_type_and_location(searches):
-            label = f"{group['search_type']} · {group['city']}, {group['country']}" + (
-                f" · {group['work_mode']}" if group["work_mode"] else ""
-            )
+        for search in searches:
+            label = self._label(search)
             try:
-                offers = self._fetch_group(group, window_hours)
+                offers = self._fetch_search(search, window_hours)
             except Exception as exc:
-                results.append({"label": label, "offers": [], "error": exc})
+                results.append({"label": label, "offers": [], "error": exc, "search": search})
                 continue
-            results.append({"label": label, "offers": offers, "error": None})
+            results.append({"label": label, "offers": offers, "error": None, "search": search})
         return results
 
-    def _fetch_group(self, group, window_hours):
-        company_names = [search.keywords for search in group["searches"]]
-        is_company = group["search_type"] == "company"
-        payload = {
-            "keyword": COMPANY_SEARCH_KEYWORDS if is_company else company_names,
-            "location": f"{group['city']}, {group['country']}",
-            # Sprint 84 (A17): raggio di 25 miglia (~40 km) intorno a ogni città.
-            "distance": SEARCH_RADIUS_MILES,
-            "publishedAt": self._published_at_filter(window_hours),
-            "maxItems": MAX_ITEMS_PER_CALL,
-            "saveOnlyUniqueItems": True,
-        }
-        if is_company:
-            payload["companyInclude"] = company_names
-        if group["work_mode"]:
-            # Sprint 84 (A18, solo Pro): filtro della fonte, non garantito con
-            # il motore di ricerca "AI" di LinkedIn (la modalità del job la
-            # ricava comunque l'AI nello scoring).
-            payload["workType"] = [WORK_MODE_TO_SOURCE[group["work_mode"]]]
-        response = self._post_with_retry(payload)
-        raw_items = response.json()
-        if is_company:
-            # `searchString` varrebbe qui "jobs"/"hiring" (il keyword
-            # neutro), non il nome azienda: sovrascritto con l'azienda
-            # reale del job (già garantita da `companyInclude`) prima
-            # della normalizzazione, così `matched_search` resta utile.
-            for item in raw_items:
-                item["searchString"] = item.get("companyName") or item.get("company") or ""
-        offers = []
-        for item in raw_items:
-            offer = self._normalize_item(item)
-            search = self._attribute_to_search(group, offer["matched_search"])
-            offer["saved_search_id"] = search.pk if search else None
-            if search is not None and search.is_wish:
-                # Ricerca nascosta del lavoro dei desideri (Sprint 84): le
-                # keyword non devono comparire ("Trovato con: …").
-                offer["matched_search"] = ""
-            offers.append(offer)
-        return offers
+    def _label(self, search):
+        where = search.country if search.whole_country else f"{', '.join(search.cities)} · {search.country}"
+        kind = "desiderio" if search.is_wish else search.search_type
+        return f"{kind} #{search.pk} · {len(search.items)} elementi · {where}" + (
+            f" · {search.work_mode}" if search.work_mode else ""
+        )
 
-    def _attribute_to_search(self, group, matched_search):
-        """Ricerca del gruppo che ha prodotto l'offerta: confronto con
-        l'etichetta restituita dall'actor (Company: nome azienda; Job role:
-        "<keywords> - <città>, <paese>"), senza distinzione di maiuscole; con
-        una sola ricerca nel gruppo è per forza quella."""
-        searches = group["searches"]
-        label = (matched_search or "").casefold()
-        for search in searches:
-            if group["search_type"] == "company":
-                expected = search.keywords
+    def _locations(self, search):
+        if search.whole_country:
+            return country_wide_locations(search.country)
+        return [f"{city}, {search.country}" for city in search.cities]
+
+    def build_payloads(self, search, window_hours, max_results):
+        """Payload della fonte per una ricerca: di solito uno solo (tutti gli
+        elementi e tutte le località); più di uno solo se le costanti in cima
+        lo chiedono (una località o un elemento per chiamata)."""
+        from apps.searches.models import SavedSearch
+
+        is_company = search.search_type == SavedSearch.SearchType.COMPANY
+        locations = self._locations(search)
+        location_sets = [locations] if LOCATIONS_FIELD == "locations" else [[loc] for loc in locations]
+        if is_company or ITEMS_STRATEGY == "single_call":
+            item_sets = [list(search.items)]
+        else:
+            item_sets = [[item] for item in search.items]
+        calls = [(items, locs) for items in item_sets for locs in location_sets]
+        # Tetto diviso tra le chiamate, con il resto alle prime (priorità).
+        base, extra = divmod(max_results, len(calls))
+        payloads = []
+        for index, (items, locs) in enumerate(calls):
+            limit = min(MAX_ITEMS_PER_CALL, base + (1 if index < extra else 0))
+            if limit < 1:
+                continue
+            payload = {
+                "keyword": COMPANY_SEARCH_KEYWORDS if is_company else items,
+                "publishedAt": self._published_at_filter(window_hours),
+                "maxItems": limit,
+                "saveOnlyUniqueItems": True,
+            }
+            if LOCATIONS_FIELD == "locations":
+                payload["locations"] = locs
             else:
-                expected = f"{search.keywords} - {group['city']}, {group['country']}"
-            if expected.casefold() == label:
-                return search
-        if len(searches) == 1:
-            return searches[0]
-        return None
+                payload["location"] = locs[0]
+            if not search.whole_country:
+                # Sprint 84 (A17): raggio di 25 miglia (~40 km) intorno a ogni città.
+                payload["distance"] = SEARCH_RADIUS_MILES
+            if is_company:
+                payload["companyInclude"] = items
+            if search.work_mode:
+                # Sprint 84 (A18, solo Pro): filtro della fonte, non garantito
+                # con il motore di ricerca "AI" di LinkedIn (la modalità del job
+                # la ricava comunque l'AI nello scoring).
+                payload["workType"] = [WORK_MODE_TO_SOURCE[search.work_mode]]
+            payloads.append(payload)
+        return payloads
 
-    def _group_by_type_and_location(self, searches):
-        """Raggruppa le ricerche per (tipo, città, paese): una chiamata per
-        gruppo invece di una per ricerca, per risparmiare sul costo Apify
-        (sprint-39). Le ricerche con città/paese diversi restano in gruppi
-        (quindi chiamate) separati anche se dello stesso tipo."""
-        # Sprint 84: una ricerca con più città compare in un gruppo per città;
-        # la modalità di lavoro (filtro della fonte) separa i gruppi.
-        groups = {}
-        for search in searches:
-            for city in search.cities:
-                key = (search.search_type, city.casefold(), search.country.casefold(), search.work_mode)
-                if key not in groups:
-                    groups[key] = {
-                        "search_type": search.search_type,
-                        "city": city,
-                        "country": search.country,
-                        "work_mode": search.work_mode,
-                        "searches": [],
-                    }
-                if search not in groups[key]["searches"]:
-                    groups[key]["searches"].append(search)
-        return list(groups.values())
+    def _fetch_search(self, search, window_hours):
+        from apps.searches.models import SavedSearch, max_results_per_search
+
+        is_company = search.search_type == SavedSearch.SearchType.COMPANY
+        offers = []
+        seen = set()
+        for payload in self.build_payloads(search, window_hours, max_results_per_search(search)):
+            raw_items = self._post_with_retry(payload).json()
+            for item in raw_items:
+                if is_company:
+                    # `searchString` varrebbe qui "jobs"/"hiring" (il keyword
+                    # neutro): sostituito con l'azienda reale del job.
+                    item["searchString"] = item.get("companyName") or item.get("company") or ""
+                offer = self._normalize_item(item)
+                if offer["external_id"] in seen:
+                    continue
+                seen.add(offer["external_id"])
+                offer["saved_search_id"] = search.pk
+                offer["search_type"] = search.search_type
+                offer["from_wish"] = search.is_wish
+                if search.is_wish:
+                    # Ricerca nascosta del lavoro dei desideri (Sprint 84): le
+                    # keyword non devono comparire ("Trovato con: …").
+                    offer["matched_search"] = ""
+                offers.append(offer)
+        return offers
 
     def fetch_by_url(self, url):
         """Recupera i dettagli di una singola offerta a partire dal suo link
@@ -291,10 +313,32 @@ class ApifyLinkedInSource:
                 last_error = exc
         raise last_error
 
+    @staticmethod
+    def _experience_level(value):
+        """`experienceLevel` della fonte (stringa o lista): "Internship",
+        "Entry level", "Associate", "Mid-Senior level", "Director",
+        "Executive"; "Not Applicable" (il caso più frequente) = vuoto."""
+        if isinstance(value, list):
+            value = value[0] if value else ""
+        value = str(value or "").strip()
+        return "" if value.casefold() in ("", "not applicable") else value
+
+    @staticmethod
+    def _years_required(value):
+        """Anni di esperienza richiesti (il massimo trovato) da
+        `yearsOfExperience`, lista di `{years: "3+", context}`; None se assente."""
+        found = []
+        for entry in value if isinstance(value, list) else []:
+            match = re.search(r"\d+", str((entry or {}).get("years", "")) if isinstance(entry, dict) else str(entry))
+            if match:
+                found.append(int(match.group()))
+        return max(found) if found else None
+
     def _published_at_filter(self, window_hours):
-        """Mappa la finestra oraria richiesta sull'enum `publishedAt`
-        dell'actor (solo 24h/7g/30g disponibili — 02-specifiche-tecniche-v3.md
-        §5.3 richiede una finestra di 24h, coperta da "r86400")."""
+        """Finestra degli annunci nel formato della fonte ("r" + secondi):
+        24 ore di solito, 72 ore il lunedì (Sprint 87, A26)."""
+        if window_hours in WINDOW_TO_PUBLISHED_AT:
+            return WINDOW_TO_PUBLISHED_AT[window_hours]
         if window_hours <= 24:
             return "r86400"
         if window_hours <= 24 * 7:
@@ -324,6 +368,9 @@ class ApifyLinkedInSource:
             "applicants_bucket": applicants_bucket,
             "recruiter_name": item.get("posterFullName") or "",
             "recruiter_profile_url": item.get("posterProfileUrl") or "",
+            # Sprint 87 (A24): solo per lo screening, non salvati sul job.
+            "experience_level": self._experience_level(item.get("experienceLevel")),
+            "years_required": self._years_required(item.get("yearsOfExperience")),
         }
 
     def _format_salary(self, raw_value):

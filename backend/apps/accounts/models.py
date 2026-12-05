@@ -5,6 +5,12 @@ from django.db import models
 from django.utils import timezone as django_timezone
 
 
+def current_news_version():
+    from .news import NEWS_VERSION
+
+    return NEWS_VERSION
+
+
 class User(AbstractUser):
     class Plan(models.TextChoices):
         FREE = "free", "Free"
@@ -73,6 +79,11 @@ class User(AbstractUser):
     auto_collection_enabled = models.BooleanField(default=False)
     auto_collection_time = models.TimeField(default=datetime.time(7, 0))
     auto_collection_last_local_date = models.DateField(null=True, blank=True)
+    # Sprint 87 (SPEC-DELTA A27): ultima versione del pop-up delle novità che
+    # l'utente ha chiuso con "Non mostrare più". Chi si registra dopo un
+    # rilascio parte dalla versione in vigore (non vede le novità passate):
+    # vedi `apps.accounts.news.NEWS_VERSION` e il default sotto.
+    news_dismissed_version = models.PositiveSmallIntegerField(default=current_news_version)
 
     def save(self, *args, **kwargs):
         is_new = self._state.adding

@@ -4,9 +4,19 @@ export function fetchSearches() {
   return apiFetch('/api/searches/')
 }
 
-// Sprint 84 (A17, A18): paese + città (lista) e modalità di lavoro (Pro).
-function searchBody({ search_type, keywords, country, cities, work_mode }) {
-  return { search_type, keywords, country, cities, work_mode: work_mode || '' }
+// Sprint 87 (A22): ricerca compatta — nome facoltativo, lista ordinata di
+// ruoli o aziende, paese, città o tutto il paese (Pro), modalità (Pro).
+// `keywords` resta accettato per compatibilità (un solo elemento).
+function searchBody({ search_type, name, items, keywords, country, cities, whole_country, work_mode }) {
+  return {
+    search_type,
+    name: name || '',
+    items: items || (keywords ? [keywords] : []),
+    country,
+    cities: whole_country ? [] : cities || [],
+    whole_country: Boolean(whole_country),
+    work_mode: work_mode || '',
+  }
 }
 
 export function createSearch(search) {

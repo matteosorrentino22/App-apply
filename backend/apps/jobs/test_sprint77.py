@@ -47,7 +47,7 @@ def _search(user):
 def _offer(external_id):
     return {
         "external_id": external_id,
-        "title": "Project Manager",
+        "title": f"Project Manager {external_id}",
         "company": "Acme",
         "location": "Roma",
         "description": "Descrizione",

@@ -67,6 +67,11 @@ export function updateMe(payload) {
   return apiFetch('/api/accounts/me/', { method: 'PATCH', body: payload })
 }
 
+// Sprint 87 (A27): "Non mostrare più" del pop-up delle novità.
+export function dismissNews() {
+  return apiFetch('/api/accounts/news/dismiss/', { method: 'POST' })
+}
+
 export function acceptLegal(consents) {
   return apiFetch('/api/accounts/legal-acceptance/', {
     method: 'POST',

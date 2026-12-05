@@ -12,10 +12,10 @@ import JobDetailPage from './pages/JobDetailPage'
 import CvDraftEditorPage from './pages/CvDraftEditorPage'
 import CoverLetterDraftEditorPage from './pages/CoverLetterDraftEditorPage'
 import SettingsPage from './pages/settings/SettingsPage'
-import SearchesPage from './pages/settings/SearchesPage'
+import SearchesSection from './pages/searches/SearchesSection'
 import LimitsPage from './pages/settings/LimitsPage'
 import PrivacyPage from './pages/settings/PrivacyPage'
-import WishPage from './pages/settings/WishPage'
+import WishPage from './pages/searches/WishPage'
 import TextSizePage from './pages/settings/TextSizePage'
 import ProfilePage from './pages/ProfilePage'
 import LegalPage from './pages/LegalPage'
@@ -113,14 +113,25 @@ export default function App() {
                     </ProtectedRoute>
                   }
                 />
+                {/* Sprint 87 (A21): sezione Ricerche; i vecchi indirizzi portano qui. */}
                 <Route
-                  path="/settings/searches"
+                  path="/searches"
                   element={
                     <ProtectedRoute>
-                      <SearchesPage />
+                      <SearchesSection />
                     </ProtectedRoute>
                   }
                 />
+                <Route
+                  path="/searches/wish"
+                  element={
+                    <ProtectedRoute>
+                      <WishPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route path="/settings/searches" element={<Navigate to="/searches" replace />} />
+                <Route path="/settings/wish" element={<Navigate to="/searches/wish" replace />} />
                 <Route
                   path="/settings/limits"
                   element={
@@ -134,14 +145,6 @@ export default function App() {
                   element={
                     <ProtectedRoute>
                       <PrivacyPage />
-                    </ProtectedRoute>
-                  }
-                />
-                <Route
-                  path="/settings/wish"
-                  element={
-                    <ProtectedRoute>
-                      <WishPage />
                     </ProtectedRoute>
                   }
                 />

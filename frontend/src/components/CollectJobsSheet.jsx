@@ -26,10 +26,11 @@ import { QUARTER_HOURS, collectionDoneText, timeZoneLabel } from '../utils/colle
 // Pro interruttore e orario a quarti d'ora (PATCH /api/accounts/me/); per i
 // Free bloccata con l'invito al Pro. Il mockup `collect-pro` mostra
 // automatica e manuale come due limiti separati: vale la quota unica.
-export function CollectButton({ onClick }) {
+// Sprint 87 (A26): nel weekend il pulsante è disattivato (messaggio nella lista).
+export function CollectButton({ onClick, disabled = false }) {
   const { t } = useLanguage()
   return (
-    <Button variant="secondary" size="icon" onClick={onClick} aria-label={t('home.collectTitle')} title={t('home.collectTitle')}>
+    <Button variant="secondary" size="icon" onClick={onClick} disabled={disabled} aria-label={t('home.collectTitle')} title={t('home.collectTitle')}>
       <RefreshCw className="h-5 w-5" aria-hidden="true" />
     </Button>
   )
@@ -137,6 +138,7 @@ export default function CollectJobsSheet({ open, onOpenChange, onCollected }) {
 
   const collection = usage?.actions?.collection
   const doneToday = collection?.next_charge === 'blocked'
+  const weekend = Boolean(collection?.weekend)
 
   async function handleCollect() {
     setCollecting(true)
@@ -196,7 +198,12 @@ export default function CollectJobsSheet({ open, onOpenChange, onCollected }) {
                 {t('home.collect24h')}
               </Banner>
               <div className="flex flex-col gap-2">
-                <Button size="lg" onClick={handleCollect} disabled={collecting || doneToday}>
+                {weekend ? (
+                  <Banner variant="note" title={t('home.weekendTitle')}>
+                    {t('home.weekendBody')}
+                  </Banner>
+                ) : null}
+                <Button size="lg" onClick={handleCollect} disabled={collecting || doneToday || weekend}>
                   <RefreshCw className="h-5 w-5" aria-hidden="true" />
                   {t('home.collectButton')}
                 </Button>

@@ -24,6 +24,7 @@ import {
   favoriteJob,
   fetchCoverLetterInstructions,
   fetchJob,
+  prepareScoreDetails,
   fetchReferralMessageInstructions,
   fetchReferralMessages,
   generateCoverLetter,
@@ -186,6 +187,31 @@ export default function JobDetailPage() {
       cancelled = true
     }
   }, [id, t])
+
+  // Sprint 87 (A25, mockup `detail-sotto-6`): per i job sotto 6 corrispondenze
+  // e gap si preparano all'apertura del dettaglio, una volta sola.
+  const [details, setDetails] = useState('idle')
+  const [detailsMessage, setDetailsMessage] = useState('')
+  const pending = Boolean(job?.score_details_pending)
+  useEffect(() => {
+    if (!pending) return undefined
+    let cancelled = false
+    setDetails('loading')
+    prepareScoreDetails(id)
+      .then((updated) => {
+        if (cancelled) return
+        setJob((current) => ({ ...current, ...updated }))
+        setDetails('idle')
+      })
+      .catch((err) => {
+        if (cancelled) return
+        setDetails(err instanceof ApiError && err.status === 429 ? 'limit' : 'error')
+        setDetailsMessage(err instanceof ApiError && err.data?.detail ? err.data.detail : '')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [id, pending])
 
   // Gli URL di download di CV e cover letter sono firmati e scadono dopo
   // un'ora (Sprint 66): con la pagina aperta a lungo, o ripresa dopo ore
@@ -558,7 +584,7 @@ export default function JobDetailPage() {
         />
       ) : null}
 
-      <ScoreSection job={job} />
+      <ScoreSection job={job} detailsState={pending ? details : 'idle'} detailsMessage={detailsMessage} />
       <DescriptionSection description={job.description} />
 
       <ActionBar>

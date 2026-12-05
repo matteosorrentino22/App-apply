@@ -87,16 +87,17 @@ export function SettingsRow({ icon, title, subtitle, to, onClick, trailing, chil
 
 // Testata delle sottopagine (mockup `ricerche`, `settings-privacy`,
 // `settings-limiti`): "‹ Impostazioni", titolo e descrizione.
-export function SettingsSubpageHeader({ title, description }) {
+// Sprint 87: `backTo`/`backLabel` per le sottopagine della sezione Ricerche.
+export function SettingsSubpageHeader({ title, description, backTo = '/settings', backLabel }) {
   const { t } = useLanguage()
   return (
     <div className="flex flex-col gap-3">
       <Link
-        to="/settings"
+        to={backTo}
         className="-ml-2 flex min-h-11 w-fit items-center gap-1 rounded-field px-2 text-base font-semibold text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/30"
       >
         <ChevronLeft className="h-5 w-5" aria-hidden="true" />
-        {t('account.title')}
+        {backLabel || t('account.title')}
       </Link>
       <div>
         <h1 className="text-[28px] font-bold leading-tight tracking-[-0.01em] text-foreground">{title}</h1>

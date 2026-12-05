@@ -12,7 +12,9 @@ const DEBOUNCE_MS = 350
 // `desiderio-pro`): prima il paese (elenco), poi le città come chip (fino a
 // `maxCities`); con una sola città (Free) un campo semplice. Suggerimenti
 // solo del paese scelto; città e paese salvati in inglese.
-export default function CityChipsField({ idPrefix, country, onCountryChange, cities, onCitiesChange, maxCities, hint }) {
+// Sprint 87 (A22): `between` va tra paese e città (scelta "Dove" della
+// ricerca), `hideCities` nasconde le città (tutto il paese).
+export default function CityChipsField({ idPrefix, country, onCountryChange, cities, onCitiesChange, maxCities, hint, between, hideCities = false }) {
   const { t, lang } = useLanguage()
   const options = useMemo(() => countryOptions(lang), [lang])
   const countryCode = countryCodeFor(country)
@@ -44,6 +46,10 @@ export default function CityChipsField({ idPrefix, country, onCountryChange, cit
         </div>
       </div>
 
+      {between}
+      {hideCities ? (
+        hint ? <p className="-mt-2 text-[13px] leading-snug text-muted-foreground">{hint}</p> : null
+      ) : (
       <div className="flex flex-col gap-1.5">
         <div className="flex items-baseline justify-between gap-3">
           <Label htmlFor={`${idPrefix}-city`}>{t('searches.cities')}</Label>
@@ -96,6 +102,7 @@ export default function CityChipsField({ idPrefix, country, onCountryChange, cit
         )}
         {hint ? <p className="text-[13px] leading-snug text-muted-foreground">{hint}</p> : null}
       </div>
+      )}
     </div>
   )
 }

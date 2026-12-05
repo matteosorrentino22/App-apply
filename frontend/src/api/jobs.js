@@ -39,6 +39,11 @@ export function fetchJob(id) {
   return apiFetch(`/api/jobs/${id}/`)
 }
 
+// Sprint 87 (A25): corrispondenze e gap dei job sotto 6, all'apertura del dettaglio.
+export function prepareScoreDetails(id) {
+  return apiFetch(`/api/jobs/${id}/score-details/`, { method: 'POST' })
+}
+
 export function fetchFilterPresets() {
   return apiFetch('/api/job-filter-presets/')
 }

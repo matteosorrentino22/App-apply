@@ -35,6 +35,7 @@ import StatsSummary from '@/components/StatsSummary'
 import { useCostConfirm } from '@/components/CostConfirmDialog'
 import { ActionCostHint } from '@/components/ActionCost'
 import { useUsage } from '@/lib/usage'
+import { lastCollectionText } from '../utils/collection'
 import { todayInputValue } from '../utils/date'
 import { JOB_LIST_SEARCH_STORAGE_KEY } from '../utils/jobListUrl'
 
@@ -59,9 +60,10 @@ function parseList(value, allowed) {
 // cliccabile, statistiche espandibili, filtri in un pannello, raccolta e
 // inserimento manuale in pannelli, conferma del costo in una finestra.
 export default function JobListPage() {
-  const { t } = useLanguage()
+  const { t, lang } = useLanguage()
   const { user } = useAuth()
   const { usage, refresh: refreshUsage } = useUsage()
+  const weekend = Boolean(usage?.actions?.collection?.weekend)
   const { confirmCost, costDialog } = useCostConfirm()
   const { showToast } = useToast()
 
@@ -103,11 +105,21 @@ export default function JobListPage() {
   const [queryInput, setQueryInput] = useState(query)
   const [locationInput, setLocationInput] = useState(location)
 
+  // Sprint 87: React Router passa alla funzione di `setSearchParams` i
+  // parametri dell'ultimo render, non quelli appena scritti: con più clic
+  // prima del nuovo render l'ultimo cancellava i precedenti (filtro perso, il
+  // test dei filtri salvati falliva). Si riparte dagli ultimi parametri
+  // scritti finché il render non li ha raggiunti.
+  const pendingParams = useRef(null)
+  useEffect(() => {
+    pendingParams.current = null
+  }, [searchParams])
+
   const updateParams = useCallback(
     (changes) => {
       setSearchParams(
         (current) => {
-          const next = new URLSearchParams(current)
+          const next = new URLSearchParams(pendingParams.current ?? current)
           for (const [key, change] of Object.entries(changes)) {
             // Una funzione riceve il valore attuale nell'URL (lista): più
             // clic ravvicinati sulle pillole dei filtri non si annullano a
@@ -120,6 +132,7 @@ export default function JobListPage() {
               next.set(key, text)
             }
           }
+          pendingParams.current = next
           return next
         },
         { replace: true },
@@ -387,8 +400,19 @@ export default function JobListPage() {
     <div className="mx-auto flex max-w-[640px] flex-col gap-4 px-4 pt-6 pb-8 lg:pt-7">
       <header className="flex items-center justify-between gap-3">
         <h1 className="text-[28px] leading-tight font-bold tracking-[-0.02em]">{t('list.title')}</h1>
-        <CollectButton onClick={() => setCollectOpen(true)} />
+        <CollectButton onClick={() => setCollectOpen(true)} disabled={weekend} />
       </header>
+      {/* Sprint 87 (A26, mockup `jobs-weekend`): nel weekend niente raccolte. */}
+      {weekend ? (
+        <Banner variant="note" title={t('home.weekendTitle')} data-testid="weekend-banner">
+          <span className="block">{t('home.weekendBody')}</span>
+          {usage.actions.collection.last_done_at ? (
+            <span className="mt-1 block font-semibold">
+              {t('home.weekendLast').replace('{when}', lastCollectionText(lang, usage.actions.collection.last_done_at, user?.timezone))}
+            </span>
+          ) : null}
+        </Banner>
+      ) : null}
 
       <div className="flex gap-2">
         <div className="relative min-w-0 flex-1">

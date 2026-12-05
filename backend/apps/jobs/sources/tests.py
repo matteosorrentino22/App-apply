@@ -39,26 +39,32 @@ class ApifyLinkedInSourceTests(TestCase):
             user=self.user, keywords="Business analyst", city="Zurich", country="Switzerland"
         )
 
-    def test_fetch_builds_location_from_city_and_country(self):
+    # Sprint 87 (A23): una chiamata per ricerca, con tutte le località in
+    # `locations` e `maxItems` = tetto della ricerca (Ruolo Free 30); prima un
+    # gruppo per tipo × città con `location` e 150.
+    def test_fetch_builds_locations_from_cities_and_country(self):
+        source = ApifyLinkedInSource()
+        self.search.cities = ["Zurich", "Basel"]
+        self.search.save()
+        with patch("apps.jobs.sources.apify_linkedin.requests.post") as mock_post:
+            mock_post.return_value = _fake_response([])
+            source.fetch([self.search], window_hours=24, limit=50)
+
+        payload = mock_post.call_args.kwargs["json"]
+        self.assertEqual(payload["locations"], ["Zurich, Switzerland", "Basel, Switzerland"])
+        self.assertEqual(payload["distance"], "25")
+
+    def test_fetch_sets_the_search_cap_and_save_only_unique_items(self):
         source = ApifyLinkedInSource()
         with patch("apps.jobs.sources.apify_linkedin.requests.post") as mock_post:
             mock_post.return_value = _fake_response([])
             source.fetch([self.search], window_hours=24, limit=50)
 
         payload = mock_post.call_args.kwargs["json"]
-        self.assertEqual(payload["location"], "Zurich, Switzerland")
-
-    def test_fetch_sets_max_items_and_save_only_unique_items_on_every_call(self):
-        source = ApifyLinkedInSource()
-        with patch("apps.jobs.sources.apify_linkedin.requests.post") as mock_post:
-            mock_post.return_value = _fake_response([])
-            source.fetch([self.search], window_hours=24, limit=50)
-
-        payload = mock_post.call_args.kwargs["json"]
-        self.assertEqual(payload["maxItems"], 150)
+        self.assertEqual(payload["maxItems"], 30)
         self.assertIs(payload["saveOnlyUniqueItems"], True)
 
-    def test_fetch_groups_searches_of_the_same_type_and_location_into_one_call(self):
+    def test_fetch_makes_one_call_per_search_even_at_the_same_location(self):
         source = ApifyLinkedInSource()
         other_search = SavedSearch.objects.create(
             user=self.user, keywords="IT Project manager", city="Zurich", country="Switzerland"
@@ -67,22 +73,11 @@ class ApifyLinkedInSourceTests(TestCase):
             mock_post.return_value = _fake_response([])
             source.fetch([self.search, other_search], window_hours=24, limit=50)
 
-        self.assertEqual(mock_post.call_count, 1)
-        payload = mock_post.call_args.kwargs["json"]
-        self.assertEqual(payload["keyword"], ["Business analyst", "IT Project manager"])
-
-    def test_fetch_makes_a_separate_call_per_distinct_location(self):
-        source = ApifyLinkedInSource()
-        other_search = SavedSearch.objects.create(
-            user=self.user, keywords="Business analyst", city="Milan", country="Italy"
-        )
-        with patch("apps.jobs.sources.apify_linkedin.requests.post") as mock_post:
-            mock_post.return_value = _fake_response([])
-            source.fetch([self.search, other_search], window_hours=24, limit=50)
-
         self.assertEqual(mock_post.call_count, 2)
-        locations = {call.kwargs["json"]["location"] for call in mock_post.call_args_list}
-        self.assertEqual(locations, {"Zurich, Switzerland", "Milan, Italy"})
+        self.assertEqual(
+            [call.kwargs["json"]["keyword"] for call in mock_post.call_args_list],
+            [["Business analyst"], ["IT Project manager"]],
+        )
 
     def test_fetch_makes_a_separate_call_per_search_type_even_at_the_same_location(self):
         source = ApifyLinkedInSource()

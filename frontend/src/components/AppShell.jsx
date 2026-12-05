@@ -1,18 +1,21 @@
 import { useEffect } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { Briefcase, Settings, UserRound } from 'lucide-react'
+import { Briefcase, Search, Settings, UserRound } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext'
 import { useLanguage } from '../i18n/LanguageContext'
 import BrandLogo from './BrandLogo'
 import LanguageSwitcher from './LanguageSwitcher'
 import LegalFooter from './LegalFooter'
 import { cn } from '@/lib/utils'
+import NewsDialog from '@/components/NewsDialog'
 
 // Navigazione a 3 voci (Sprint 73, Docs/design/DESIGN.md §2, SPEC-DELTA A1).
 // Jobs è attiva anche sul dettaglio e sugli editor di un job.
 const NAV_ITEMS = [
   { to: '/list', labelKey: 'jobs.navLink', icon: Briefcase, match: ['/list', '/jobs'] },
   { to: '/profile', labelKey: 'profile.navLink', icon: UserRound, match: ['/profile'] },
+  // Sprint 87 (A21): sezione Ricerche (ricerche, lavoro dei desideri, raccolta automatica).
+  { to: '/searches', labelKey: 'searches.navLink', icon: Search, match: ['/searches'] },
   { to: '/settings', labelKey: 'account.navLink', icon: Settings, match: ['/settings'] },
 ]
 
@@ -80,7 +83,8 @@ function BottomTabBar() {
             to={item.to}
             aria-current={isActive ? 'page' : undefined}
             className={cn(
-              'flex min-h-12 min-w-[88px] flex-col items-center justify-center gap-[3px] rounded-field px-1 text-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/30',
+              // Sprint 87: quattro voci, divise in parti uguali (a 320 px circa 72 px l'una).
+              'flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-field px-0.5 text-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/30',
               isActive ? 'font-bold text-primary' : 'font-semibold text-muted-foreground',
             )}
           >
@@ -140,6 +144,7 @@ export default function AppShell({ children, banner }) {
       <main className="flex-1">{children}</main>
       <LegalFooter />
       {showNav ? <BottomTabBar /> : null}
+      {showNav ? <NewsDialog /> : null}
     </div>
   )
 }

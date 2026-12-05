@@ -50,7 +50,7 @@ export default function WishPage() {
   const isPro = user?.plan === 'pro'
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-4 px-4 pb-6 pt-3 lg:pt-6">
-      <SettingsSubpageHeader title={t('wish.title')} />
+      <SettingsSubpageHeader title={t('wish.title')} backTo="/searches" backLabel={t('searches.navLink')} />
       {isPro ? <WishForm /> : <WishLocked />}
     </div>
   )

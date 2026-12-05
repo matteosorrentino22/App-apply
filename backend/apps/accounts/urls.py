@@ -16,6 +16,7 @@ urlpatterns = [
     path("email/change/", views.EmailChangeRequestView.as_view(), name="email-change"),
     path("email/change/confirm/", views.EmailChangeConfirmView.as_view(), name="email-change-confirm"),
     path("usage/", views.UsageView.as_view(), name="usage"),
+    path("news/dismiss/", views.DismissNewsView.as_view(), name="news-dismiss"),
     path("delete/", views.DeleteAccountView.as_view(), name="account-delete"),
     path("export/", views.DataExportView.as_view(), name="data-export"),
     path("export/download/", views.DataExportDownloadView.as_view(), name="data-export-download"),

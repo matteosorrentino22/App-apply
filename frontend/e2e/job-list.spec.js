@@ -419,7 +419,9 @@ test('il filtro ricerca è multi-selezione: più spunte contemporanee e contator
   request,
   baseURL,
 }) => {
-  const { token } = await loginAsSeededUser(page, request, baseURL)
+  const { email, token } = await loginAsSeededUser(page, request, baseURL)
+  // Sprint 87 (A22): il Free ha una sola ricerca; con due ricerche serve un Pro.
+  execFileSync('.venv/bin/python', ['manage.py', 'set_e2e_account', email, '--plan=pro', '--credit=0'], { cwd: BACKEND_DIR, env: process.env })
 
   await request.post(`${baseURL}/api/searches/`, {
     headers: { Authorization: `Token ${token}` },
@@ -562,12 +564,12 @@ test('Esci da Impostazioni chiede conferma e chiude la sessione', async ({ page,
   await expect(page).toHaveURL(/\/login$/)
 })
 
-// Sprint 73: navigazione a 3 voci (SPEC-DELTA A1). Da 1024 px barra in alto;
-// la Home non esiste più e /home porta alla lista.
-test('navigazione a 3 voci in alto su desktop e /home reindirizza a /list', async ({ page, request, baseURL }) => {
+// Sprint 73: navigazione a 3 voci (SPEC-DELTA A1), 4 dallo Sprint 87 con
+// Ricerche (A21). Da 1024 px barra in alto; /home porta alla lista.
+test('navigazione a 4 voci in alto su desktop e /home reindirizza a /list', async ({ page, request, baseURL }) => {
   await loginAsSeededUser(page, request, baseURL)
   const nav = page.getByRole('navigation', { name: 'Navigazione principale' })
-  await expect(nav.getByRole('link')).toHaveText(['Jobs', 'Profilo', 'Impostazioni'])
+  await expect(nav.getByRole('link')).toHaveText(['Jobs', 'Profilo', 'Ricerche', 'Impostazioni'])
   await expect(nav.getByRole('link', { name: 'Jobs' })).toHaveAttribute('aria-current', 'page')
 
   // Jobs resta la voce attiva anche nel dettaglio di un job.
@@ -585,11 +587,11 @@ test('navigazione a 3 voci in alto su desktop e /home reindirizza a /list', asyn
 
 test.describe('navigazione su mobile', () => {
   test.use({ viewport: { width: 390, height: 844 } })
-  test('barra di tab in basso con 3 voci e Raccogli raggiungibile dalla lista', async ({ page, request, baseURL }) => {
+  test('barra di tab in basso con 4 voci e Raccogli raggiungibile dalla lista', async ({ page, request, baseURL }) => {
     await loginAsSeededUser(page, request, baseURL)
     const tabs = page.getByRole('navigation', { name: 'Navigazione principale' })
     await expect(tabs).toHaveCount(1)
-    await expect(tabs.getByRole('link')).toHaveText(['Jobs', 'Profilo', 'Impostazioni'])
+    await expect(tabs.getByRole('link')).toHaveText(['Jobs', 'Profilo', 'Ricerche', 'Impostazioni'])
     const box = await tabs.boundingBox()
     expect(box.y + box.height).toBeGreaterThan(830)
 
@@ -601,7 +603,7 @@ test.describe('navigazione su mobile', () => {
     await expect(sheet).not.toBeVisible()
 
     // Nessuna pagina più larga dello schermo.
-    for (const path of ['/list', '/profile', '/settings']) {
+    for (const path of ['/list', '/profile', '/searches', '/settings']) {
       await page.goto(path)
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
     }
@@ -733,4 +735,48 @@ test('filtro Modalità e chip "Lavoro dei desideri"; etichette su card e dettagl
   await openCard(page, 'Head of Operations')
   await expect(page.getByRole('heading', { name: 'Head of Operations', level: 1 })).toBeVisible()
   await expect(page.getByTestId('job-work-mode')).toHaveCount(0)
+})
+
+
+// --- Sprint 87 (SPEC-DELTA A25–A27) ---
+
+test('nel weekend "Raccogli" è disattivato con il messaggio e l’ultima raccolta', async ({ page, request, baseURL }) => {
+  // Il backend di prova raccoglie in qualunque giorno: il weekend si simula
+  // nella risposta dei consumi (campo `weekend`, A26).
+  await page.route('**/api/accounts/usage/', async (route) => {
+    const response = await route.fetch()
+    const json = await response.json()
+    json.actions.collection.weekend = true
+    json.actions.collection.last_done_at = '2026-12-04T18:00:00Z'
+    await route.fulfill({ response, json })
+  })
+  await loginAsSeededUser(page, request, baseURL)
+  await expect(page.getByTestId('weekend-banner')).toContainText('Nel weekend non si raccolgono job.')
+  await expect(page.getByTestId('weekend-banner')).toContainText('venerdì 4 dic')
+  await expect(page.getByRole('button', { name: 'Raccogli nuovi job' })).toBeDisabled()
+})
+
+test('dettaglio sotto 6: corrispondenze e gap preparati all’apertura', async ({ page, request, baseURL }) => {
+  await loginAsSeededUser(page, request, baseURL)
+  let calls = 0
+  await page.route('**/api/jobs/*/', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const response = await route.fetch()
+    const json = await response.json()
+    await route.fulfill({ response, json: calls ? json : { ...json, score: 4, score_match: [], score_gaps: [], score_details_pending: true } })
+  })
+  await page.route('**/api/jobs/*/score-details/', async (route) => {
+    calls += 1
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    const response = await route.fetch({ url: route.request().url().replace('score-details/', ''), method: 'GET' })
+    const json = await response.json()
+    await route.fulfill({
+      json: { ...json, score: 4, score_details_pending: false, score_match: [{ label: 'Gestione progetti', reason: 'Richiesta' }], score_gaps: [{ label: 'Tedesco', reason: 'Richiesto' }] },
+    })
+  })
+  await openCard(page, 'Project Manager')
+  await expect(page.getByTestId('score-details-loading')).toContainText('Stiamo preparando corrispondenze e gap…')
+  await expect(page.getByTestId('score-details-loading')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /1 corrispondenza/ })).toBeVisible()
+  expect(calls).toBe(1)
 })

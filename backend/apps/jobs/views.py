@@ -103,10 +103,12 @@ from .serializers import (
     ManualJobCreateSerializer,
     ReferralMessageInputSerializer,
 )
+from .score_details import ScoreDetailsLimitReached, prepare_score_details
 from .stats import get_home_stats
 from .tasks import (
     CollectionAlreadyInProgress,
     CollectionDailyLimitReached,
+    CollectionWeekendPause,
     ManualCollectionFailed,
     run_manual_collection_for_user,
 )
@@ -622,6 +624,8 @@ class CollectJobsView(APIView):
             summary = run_manual_collection_for_user(request.user)
         except (CollectionAlreadyInProgress, CollectionDailyLimitReached) as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
+        except CollectionWeekendPause as exc:
+            return Response({"detail": str(exc), "code": "weekend"}, status=status.HTTP_409_CONFLICT)
         except ManualCollectionFailed as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
@@ -636,6 +640,26 @@ class JobDetailView(APIView):
 
     def get(self, request, pk):
         job = get_object_or_404(Job, pk=pk, user=request.user)
+        return Response(JobDetailSerializer(job).data)
+
+
+class ScoreDetailsView(APIView):
+    """Corrispondenze e gap di un job sotto 6, preparati all'apertura del
+    dettaglio (Sprint 87, A25): la PWA lo chiama quando il job ha
+    `score_details_pending`. Una volta sola per job; limite giornaliero
+    (429 oltre); 502 se l'AI non risponde (il job resta da preparare)."""
+
+    def post(self, request, pk):
+        job = get_object_or_404(Job, pk=pk, user=request.user)
+        try:
+            job = prepare_score_details(job)
+        except ScoreDetailsLimitReached as exc:
+            return Response({"detail": str(exc), "code": "score_details_limit"}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+        except Exception:
+            return Response(
+                {"detail": _("Non siamo riusciti a preparare corrispondenze e gap: riprova tra poco.")},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
         return Response(JobDetailSerializer(job).data)
 
 

@@ -145,10 +145,11 @@ export default function JobFiltersSheet({
                     pressed={searchFilters.includes(String(search.id))}
                     onClick={() => onChange({ search: toggle(String(search.id)) })}
                     className="h-auto whitespace-normal py-2 text-left leading-snug"
-                    title={`${t(`account.searchType_${search.search_type}`)}: ${search.keywords} — ${(search.cities || []).join(', ')}, ${search.country}`}
+                    title={`${t(`account.searchType_${search.search_type}`)}: ${(search.items || []).join(', ')} — ${search.whole_country ? search.country : `${(search.cities || []).join(', ')}, ${search.country}`}`}
                   >
-                    {search.keywords} · {search.city}
-                    {(search.cities || []).length > 1 ? ` +${search.cities.length - 1}` : ''}
+                    {/* Sprint 87: nome (o primo elemento) · prima città o paese. */}
+                    {search.label || search.keywords} · {search.whole_country ? search.country : search.city}
+                    {!search.whole_country && (search.cities || []).length > 1 ? ` +${search.cities.length - 1}` : ''}
                   </FilterPill>
                 ))}
                 <FilterPill pressed={searchFilters.includes('none')} onClick={() => onChange({ search: toggle('none') })}>

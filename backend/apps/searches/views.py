@@ -8,9 +8,7 @@ from rest_framework.response import Response
 
 from . import services, wish as wish_service
 from .geo import search_cities
-from apps.accounts.models import User
-
-from .models import JobWish, SavedSearch, max_cities_per_search
+from .models import JobWish, SavedSearch
 from .serializers import JobWishSerializer, SavedSearchSerializer
 
 
@@ -41,19 +39,11 @@ class SavedSearchViewSet(viewsets.ModelViewSet):
         return response
 
     def perform_update(self, serializer):
-        # Cambiare il tipo di una ricerca attiva equivale ad attivarla nel
-        # nuovo tipo (Sprint 68): stessi limiti di piano dell'attivazione —
-        # su Free si spegne l'eventuale altra ricerca attiva di quel tipo
-        # (restituita in `deactivated_previous`), su Pro il pool è unico e
-        # non cambia. Prima un Free poteva trovarsi con 2 ricerche attive
-        # dello stesso tipo.
-        # Sprint 84: lo stesso controllo vale se cambiano le città di una
-        # ricerca in uso (ogni città conta come una ricerca attiva).
-        previous_type = serializer.instance.search_type
-        previous_cities = list(serializer.instance.cities)
+        # Una ricerca in uso resta entro i limiti del piano anche dopo una
+        # modifica (tipo, elementi, città): stesso controllo dell'attivazione.
         search = serializer.save()
-        if search.is_active and (search.search_type != previous_type or search.cities != previous_cities):
-            self._deactivated_previous = services.activate_search(search)
+        if search.is_active:
+            services.check_search_fits_plan(search)
 
     @action(detail=True, methods=["post"])
     def activate(self, request, pk=None):
@@ -76,17 +66,9 @@ class SavedSearchViewSet(viewsets.ModelViewSet):
 
 @api_view(["GET"])
 def search_limits(request):
-    """Città attive e massimali (Sprint 84): "Città attive n di 50". Dallo
-    Sprint 86 i valori vengono dal `.env` (`settings.SEARCH_LIMITS`), quindi
-    il frontend non li ha scritti nel codice."""
-    return Response(
-        {
-            "active_cities": services.active_city_count(request.user),
-            "max_active_cities": services.max_active_cities(request.user),
-            "max_cities_per_search": max_cities_per_search(request.user.plan),
-            "pro_max_cities_per_search": max_cities_per_search(User.Plan.PRO),
-        }
-    )
+    """Ricerche attive e massimali (Sprint 87): "n di 5 attive", limiti di
+    elementi e città, tetti di job. Tutti i valori vengono dal `.env`."""
+    return Response(services.limits_payload(request.user))
 
 
 def _wish_payload(wish):

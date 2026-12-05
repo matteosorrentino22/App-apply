@@ -9,7 +9,7 @@ from apps.profiles.language_options import LANGUAGE_NAME_LABELS
 from apps.profiles.models import Profile
 from apps.searches.wish import active_wish_description
 
-from .ai_scoring import score_job_with_claude
+from .ai_scoring import DETAILS_SCORE_THRESHOLD, score_job_with_claude
 from .models import Job, RunLog
 
 # Tentativi di scoring per job (Sprint 68): un job rimasto senza punteggio
@@ -107,8 +107,12 @@ def _apply_score_result(job, result, profile):
         reasoning = f"{prefix} {reasoning}"
 
     job.score = score
-    job.score_match = result["score_match"]
-    job.score_gaps = result["score_gaps"]
+    # Sprint 87 (A25): sotto 6 corrispondenze e gap si preparano all'apertura
+    # del dettaglio (anche se il modello li avesse compilati).
+    pending = score < DETAILS_SCORE_THRESHOLD
+    job.score_match = [] if pending else result["score_match"]
+    job.score_gaps = [] if pending else result["score_gaps"]
+    job.score_details_pending = pending
     job.score_reasoning = reasoning
     job.date_scored = timezone.now()
     # Sprint 84 (A18): modalità dall'AI; se non indicata vale quella della
@@ -123,7 +127,10 @@ def _apply_score_result(job, result, profile):
     if "wish_match" in result:
         job.is_wish_match = bool(result["wish_match"])
     job.save(
-        update_fields=["score", "score_match", "score_gaps", "score_reasoning", "date_scored", "work_mode", "is_wish_match"]
+        update_fields=[
+            "score", "score_match", "score_gaps", "score_details_pending", "score_reasoning", "date_scored",
+            "work_mode", "is_wish_match",
+        ]
     )
 
 
@@ -140,11 +147,12 @@ def _log_scoring_failure(job, exc, started_at):
     )
 
 
-def _call_scoring(job, profile, wish):
+def _call_scoring(job, profile, wish, usage=None):
     # La descrizione del desiderio va nel prompt solo se attivo (Sprint 84).
+    extra = {"usage": usage} if usage is not None else {}
     if wish:
-        return score_job_with_claude(job, profile, wish_description=wish)
-    return score_job_with_claude(job, profile)
+        return score_job_with_claude(job, profile, wish_description=wish, **extra)
+    return score_job_with_claude(job, profile, **extra)
 
 
 def score_job(job):
@@ -171,22 +179,23 @@ def _score_call(item):
     """Solo la chiamata Bedrock (nessun accesso ORM): eseguita nel pool di
     thread da `score_jobs`. Il profilo è già stato caricato (con prefetch)
     sul thread principale prima della dispatch."""
-    job, profile, wish = item
+    job, profile, wish, usage = item
     started_at = timezone.now()
     try:
-        result = _call_scoring(job, profile, wish)
+        result = _call_scoring(job, profile, wish, usage)
     except Exception as exc:
         return job, profile, None, exc, started_at
     return job, profile, result, None, started_at
 
 
-def score_jobs(jobs):
+def score_jobs(jobs, usage=None):
     """Scora un batch di Job in parallelo (pool di thread sulle sole
     chiamate Bedrock): un fallimento su un job non blocca gli altri. Il
     salvataggio su DB resta sul thread principale; `pool.map` mantiene
     l'ordine di `prepared` (non quello di completamento dei thread), ma
     l'ordine del risultato non conta per chi chiama: la lista finale in UI è
-    comunque riordinata per punteggio da `list_service.list_jobs`."""
+    comunque riordinata per punteggio da `list_service.list_jobs`. Con
+    `usage` (lista) raccoglie i token delle chiamate (Sprint 87, RunLog)."""
     jobs = list(jobs)
     if not jobs:
         return []
@@ -205,7 +214,7 @@ def score_jobs(jobs):
             wish_cache[job.user_id] = active_wish_description(job.user)
         return wish_cache[job.user_id]
 
-    prepared = [(job, profile_for(job), wish_for(job)) for job in jobs]
+    prepared = [(job, profile_for(job), wish_for(job), usage) for job in jobs]
 
     scored = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=SCORING_CONCURRENCY) as pool:

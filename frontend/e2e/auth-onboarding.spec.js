@@ -51,7 +51,9 @@ test('registrazione, onboarding manuale e arrivo alla lista senza errori console
   await page.getByLabel('Parole chiave').fill('developer')
   // Sprint 84 (A17): prima il paese (elenco), poi la città (una sola per i Free).
   await page.getByLabel('Paese', { exact: true }).selectOption({ label: 'Italia' })
-  await page.getByLabel('Città', { exact: true }).fill('Milan')
+  // Sprint 87: anche il Free ha più città (chip): Invio per aggiungerla.
+  await page.getByRole('textbox', { name: 'Città', exact: true }).fill('Milan')
+  await page.getByRole('textbox', { name: 'Città', exact: true }).press('Enter')
   await page.getByRole('button', { name: 'Vai alla lista' }).click()
 
   await expect(page).toHaveURL(/\/list$/)

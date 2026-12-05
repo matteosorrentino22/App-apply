@@ -1,7 +1,13 @@
+import datetime
 from dataclasses import dataclass, field
 
+from django.conf import settings
+from django.utils import timezone
+
+from apps.searches.models import SavedSearch
 from apps.searches.services import get_active_searches
 
+from . import screening
 from .models import Job
 from .sources import get_job_source
 
@@ -52,9 +58,14 @@ class CollectionResult:
     discarded_missing: int = 0
     discarded_too_long: int = 0
     discarded_duplicate: int = 0
-    # Un elemento per gruppo (tipo × città × paese): `{"label", "offers",
-    # "error"}`, con `offers` = numero di offerte restituite dalla fonte ed
-    # `error` = testo dell'errore o None.
+    # Sprint 87 (A24): screening senza AI.
+    received: int = 0
+    discarded_same_title: int = 0
+    discarded_seniority: int = 0
+    discarded_over_cap: int = 0
+    # Dallo Sprint 87 un elemento per ricerca (una chiamata ciascuna):
+    # `{"label", "offers", "error"}`, con `offers` = numero di offerte
+    # restituite dalla fonte ed `error` = testo dell'errore o None.
     groups: list = field(default_factory=list)
 
     @property
@@ -62,25 +73,30 @@ class CollectionResult:
         return [group for group in self.groups if group["error"] is not None]
 
 
-def collect_jobs_for_user(user):
+def collect_jobs_for_user(user, window_hours=WINDOW_HOURS):
     """Raccoglie le offerte per le ricerche attive di un utente.
 
     Non espone alcun dettaglio della fonte sottostante (oggi Apify/LinkedIn,
-    02-specifiche-tecniche §5.3). Applica, in quest'ordine: campi
-    obbligatori, lunghezze, deduplica per (user, source, external_id); gli
-    scarti sono contati per il RunLog (Sprint 68). Nessun tetto per notte
-    oltre al limite per chiamata della fonte (`MAX_ITEMS_PER_CALL`): ogni
-    chiamata ad Apify è a pagamento indipendentemente da quanti risultati
-    poi usiamo.
+    02-specifiche-tecniche §5.3). Una chiamata per ricerca attiva (Sprint 87,
+    A23). Poi, in quest'ordine: campi obbligatori, lunghezze, deduplica per
+    id dell'annuncio (Sprint 68); dallo Sprint 87 (A24) doppioni per titolo e
+    azienda (anche tra città diverse e rispetto ai job degli ultimi 14
+    giorni), seniority molto lontana dal profilo, ordinamento (prima le
+    ricerche per azienda, poi il pre-punteggio) e tetto di job valutati al
+    giorno (Pro 150 / Free 30, più 30 del Lavoro dei desideri). Solo i job
+    tenuti vengono creati: gli altri non compaiono mai. Ogni scarto è contato
+    per il RunLog.
 
-    Un gruppo di ricerche la cui chiamata fallisce non fa perdere gli altri
-    (Sprint 68); se falliscono tutti si solleva `CollectionFailed`."""
+    Una ricerca la cui chiamata fallisce non fa perdere le altre (Sprint 68);
+    se falliscono tutte si solleva `CollectionFailed`."""
+    from apps.searches.wish import active_wish_description
+
     result = CollectionResult()
     active_searches = list(get_active_searches(user))
     if not active_searches:
         return result
 
-    groups = get_job_source().fetch_groups(active_searches, window_hours=WINDOW_HOURS)
+    groups = get_job_source().fetch_groups(active_searches, window_hours=window_hours)
     result.groups = [
         {
             "label": group["label"],
@@ -102,11 +118,21 @@ def collect_jobs_for_user(user):
             "external_id", flat=True
         )
     )
-    valid_search_ids = {search.pk for search in active_searches}
+    since = timezone.now() - datetime.timedelta(days=screening.DUPLICATE_LOOKBACK_DAYS)
+    seen_keys = {
+        screening.duplicate_key(title, company)
+        for title, company in Job.objects.filter(user=user, date_collected__gte=since).values_list("title", "company")
+    }
+    searches_by_id = {search.pk: search for search in active_searches}
+    profile = getattr(user, "profile", None)
+    terms = screening.ProfileTerms(profile, active_wish_description(user) or "")
 
     seen_in_this_run = set()
+    candidates = []  # (è_azienda, pre-punteggio, ordine di arrivo, offerta)
+    wish_candidates = []
     for group in groups:
         for offer in group["offers"]:
+            result.received += 1
             reason = offer_rejection_reason(offer)
             external_id = offer.get("external_id")
             if reason == "missing" or not external_id:
@@ -119,29 +145,53 @@ def collect_jobs_for_user(user):
                 result.discarded_duplicate += 1
                 continue
             seen_in_this_run.add(external_id)
-
-            saved_search_id = offer.get("saved_search_id")
-            job = Job.objects.create(
-                user=user,
-                source=Job.Source.LINKEDIN,
-                external_id=external_id,
-                title=offer["title"],
-                company=offer["company"],
-                location=offer["location"],
-                description=offer["description"],
-                apply_url=offer["apply_url"],
-                published_at=offer.get("published_at"),
-                salary=offer.get("salary", ""),
-                contract_type=offer.get("contract_type", ""),
-                matched_search=offer.get("matched_search", ""),
-                matched_saved_search_id=(
-                    saved_search_id if saved_search_id in valid_search_ids else None
-                ),
-                applicants_count=offer.get("applicants_count"),
-                applicants_bucket=offer.get("applicants_bucket", ""),
-                recruiter_name=offer.get("recruiter_name", ""),
-                recruiter_profile_url=offer.get("recruiter_profile_url", ""),
-                origin=Job.Origin.COLLECTED,
+            key = screening.duplicate_key(offer["title"], offer["company"])
+            if key in seen_keys:
+                result.discarded_same_title += 1
+                continue
+            seen_keys.add(key)
+            if screening.seniority_discard(offer, terms.years):
+                result.discarded_seniority += 1
+                continue
+            search = searches_by_id.get(offer.get("saved_search_id"))
+            items = search.items if search else []
+            entry = (
+                offer.get("search_type") == SavedSearch.SearchType.COMPANY,
+                screening.prescore(offer, items, terms),
+                len(candidates) + len(wish_candidates),
+                offer,
             )
-            result.created.append(job)
+            (wish_candidates if offer.get("from_wish") else candidates).append(entry)
+
+    order = lambda entry: (not entry[0], -entry[1], entry[2])
+    cap = settings.SEARCH_LIMITS[user.plan]["daily_scored"]
+    kept = sorted(candidates, key=order)[:cap] + sorted(wish_candidates, key=order)[: settings.WISH_DAILY_SCORED]
+    result.discarded_over_cap = len(candidates) + len(wish_candidates) - len(kept)
+
+    valid_search_ids = set(searches_by_id)
+    for _company, _score, _index, offer in kept:
+        saved_search_id = offer.get("saved_search_id")
+        job = Job.objects.create(
+            user=user,
+            source=Job.Source.LINKEDIN,
+            external_id=offer["external_id"],
+            title=offer["title"],
+            company=offer["company"],
+            location=offer["location"],
+            description=offer["description"],
+            apply_url=offer["apply_url"],
+            published_at=offer.get("published_at"),
+            salary=offer.get("salary", ""),
+            contract_type=offer.get("contract_type", ""),
+            matched_search=offer.get("matched_search", ""),
+            matched_saved_search_id=(
+                saved_search_id if saved_search_id in valid_search_ids else None
+            ),
+            applicants_count=offer.get("applicants_count"),
+            applicants_bucket=offer.get("applicants_bucket", ""),
+            recruiter_name=offer.get("recruiter_name", ""),
+            recruiter_profile_url=offer.get("recruiter_profile_url", ""),
+            origin=Job.Origin.COLLECTED,
+        )
+        result.created.append(job)
     return result

@@ -396,24 +396,52 @@ def _search_limit(name, default):
 
 
 SEARCH_LIMITS = {
+    # Sprint 87 (SPEC-DELTA A22–A24): ricerche compatte. Ogni ricerca ha una
+    # lista ordinata di ruoli/parole chiave o di aziende e più città dello
+    # stesso paese (o, solo Pro, tutto il paese); il conteggio è per ricerca.
     "free": {
-        # Ricerche salvate in totale.
-        "max_saved": _search_limit("SEARCH_FREE_MAX_SAVED", 10),
-        # Ricerche attive per tipo (Ruolo e Azienda contano a parte). Con 1,
-        # attivarne un'altra dello stesso tipo spegne la precedente; con più
-        # di 1, oltre il massimale l'attivazione è rifiutata.
-        "max_active_per_type": _search_limit("SEARCH_FREE_MAX_ACTIVE_PER_TYPE", 1),
-        "max_cities_per_search": _search_limit("SEARCH_FREE_MAX_CITIES_PER_SEARCH", 1),
+        # Ricerche salvate in tutto (una sola) e attive (una sola).
+        "max_saved": _search_limit("SEARCH_FREE_MAX_SAVED", 1),
+        "max_active": _search_limit("SEARCH_FREE_MAX_ACTIVE", 1),
+        "max_role_items": _search_limit("SEARCH_FREE_MAX_ROLE_ITEMS", 1),
+        "max_company_items": _search_limit("SEARCH_FREE_MAX_COMPANY_ITEMS", 5),
+        "max_cities_per_search": _search_limit("SEARCH_FREE_MAX_CITIES_PER_SEARCH", 5),
+        "whole_country": False,
+        # Tetto di job per chiamata alla fonte (`maxItems`), per tipo.
+        "role_max_results": _search_limit("SEARCH_FREE_ROLE_MAX_RESULTS", 30),
+        "company_max_results": _search_limit("SEARCH_FREE_COMPANY_MAX_RESULTS", 50),
+        # Job valutati (e mostrati) al giorno dopo lo screening (A24).
+        "daily_scored": _search_limit("SCORING_FREE_DAILY_CAP", 30),
+        # Corrispondenze e gap generati all'apertura dei job sotto 6 (A25).
+        "daily_details": _search_limit("SCORE_DETAILS_FREE_DAILY_LIMIT", 10),
     },
     "pro": {
         "max_saved": _search_limit("SEARCH_PRO_MAX_SAVED", 100),
-        # Città attive in totale (ogni città di una ricerca in uso conta come
-        # una ricerca attiva, comprese quelle del lavoro dei desideri).
-        "max_active_cities": _search_limit("SEARCH_PRO_MAX_ACTIVE_CITIES", 50),
+        "max_active": _search_limit("SEARCH_PRO_MAX_ACTIVE", 5),
+        "max_role_items": _search_limit("SEARCH_PRO_MAX_ROLE_ITEMS", 5),
+        "max_company_items": _search_limit("SEARCH_PRO_MAX_COMPANY_ITEMS", 20),
         # Vale anche per le città del lavoro dei desideri.
-        "max_cities_per_search": _search_limit("SEARCH_PRO_MAX_CITIES_PER_SEARCH", 5),
+        "max_cities_per_search": _search_limit("SEARCH_PRO_MAX_CITIES_PER_SEARCH", 10),
+        "whole_country": True,
+        "role_max_results": _search_limit("SEARCH_PRO_ROLE_MAX_RESULTS", 100),
+        "company_max_results": _search_limit("SEARCH_PRO_COMPANY_MAX_RESULTS", 150),
+        "daily_scored": _search_limit("SCORING_PRO_DAILY_CAP", 150),
+        "daily_details": _search_limit("SCORE_DETAILS_PRO_DAILY_LIMIT", 30),
     },
 }
+# Lavoro dei desideri (solo Pro, in più alle ricerche attive): tetto della
+# chiamata alla fonte e job valutati al giorno.
+WISH_MAX_RESULTS = _search_limit("SEARCH_WISH_MAX_RESULTS", 30)
+WISH_DAILY_SCORED = _search_limit("SCORING_WISH_DAILY_CAP", 30)
+# Sprint 87 (A26): niente raccolte il sabato e la domenica (fuso
+# dell'utente); il lunedì gli annunci delle ultime 72 ore. Disattivabile solo
+# per gli ambienti di prova (e2e), che girano in qualunque giorno.
+# Nei test è spenta (i test girano in qualunque giorno), riaccesa con
+# `override_settings` nei test dedicati.
+COLLECTION_WEEKEND_PAUSE = (
+    os.environ.get("COLLECTION_WEEKEND_PAUSE", "true").strip().lower() not in ("0", "false", "no")
+    and not TESTING
+)
 
 # Listino prezzi unitari per le azioni oltre massimale, scalate da
 # User.extra_credit (02-specifiche-tecniche-v3.md §4.6, §11: "valori da

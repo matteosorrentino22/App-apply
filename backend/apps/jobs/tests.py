@@ -47,7 +47,7 @@ User = get_user_model()
 def _offer(external_id, **overrides):
     offer = {
         "external_id": external_id,
-        "title": "Project Manager",
+        "title": f"Project Manager {external_id}",
         "company": "Acme S.p.A.",
         "location": "Roma",
         "description": "Descrizione della posizione.",
@@ -78,14 +78,17 @@ class CollectJobsForUserTests(TestCase):
             is_active=True,
         )
 
-    def test_no_cap_saves_every_valid_offer_regardless_of_plan(self):
+    def test_daily_cap_keeps_only_the_first_jobs_for_the_free_plan(self):
+        # Sprint 87 (A24): dopo lo screening solo i primi 30 job (Free) vanno
+        # allo scoring e in lista; prima nessun tetto.
         offers = [_offer(f"ext-{i}") for i in range(80)]
         with patch("apps.jobs.collection.get_job_source") as mock_get_source:
             mock_get_source.return_value = _fake_source(offers)
-            created = collect_jobs_for_user(self.free_user).created
+            result = collect_jobs_for_user(self.free_user)
 
-        self.assertEqual(len(created), 80)
-        self.assertEqual(Job.objects.filter(user=self.free_user).count(), 80)
+        self.assertEqual(len(result.created), 30)
+        self.assertEqual(result.discarded_over_cap, 50)
+        self.assertEqual(Job.objects.filter(user=self.free_user).count(), 30)
 
     def test_offer_missing_a_required_field_is_not_saved(self):
         offers = [_offer("ext-1"), _offer("ext-2", company="")]
@@ -167,7 +170,8 @@ class CollectJobsForUserTests(TestCase):
 
 
 FAKE_SCORE_RESULT = {
-    "score": 4,
+    # Sprint 87 (A25): da 6 in su corrispondenze e gap si salvano subito.
+    "score": 7,
     "score_match": ["Esperienza di project management"],
     "score_gaps": ["Nessuna certificazione PMP"],
     "score_reasoning": "Buona affinità con il ruolo richiesto.",
@@ -200,7 +204,7 @@ class ScoreJobTests(TestCase):
 
         self.assertTrue(result)
         job.refresh_from_db()
-        self.assertEqual(job.score, 4)
+        self.assertEqual(job.score, 7)
         self.assertEqual(job.score_match, FAKE_SCORE_RESULT["score_match"])
         self.assertEqual(job.score_gaps, FAKE_SCORE_RESULT["score_gaps"])
         self.assertEqual(job.score_reasoning, FAKE_SCORE_RESULT["score_reasoning"])
@@ -238,7 +242,7 @@ class ScoreJobTests(TestCase):
         job_fail.refresh_from_db()
         self.assertIsNone(job_fail.score)
         job_ok_1.refresh_from_db()
-        self.assertEqual(job_ok_1.score, 4)
+        self.assertEqual(job_ok_1.score, 7)
 
     def test_batch_scoring_runs_calls_concurrently(self):
         """Blocca una regressione a scoring sequenziale (Sprint 45): se

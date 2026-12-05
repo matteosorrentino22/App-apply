@@ -51,7 +51,7 @@ def _user(email="s68@example.com", **extra):
 def _offer(external_id, **overrides):
     offer = {
         "external_id": external_id,
-        "title": "Project Manager",
+        "title": f"Project Manager {external_id}",
         "company": "Acme",
         "location": "Roma",
         "description": "Descrizione.",
@@ -278,7 +278,7 @@ class MatchedSavedSearchTests(TestCase):
 
     def test_filter_keeps_jobs_after_the_search_is_edited(self):
         job = _job(self.user, "a", matched_search="PM - Roma, Italia", matched_saved_search=self.search)
-        SavedSearch.objects.filter(pk=self.search.pk).update(keywords="Product Manager", cities=["Milano"])
+        SavedSearch.objects.filter(pk=self.search.pk).update(items=["Product Manager"], cities=["Milano"])
 
         result = list(list_jobs(self.user, "main", search_ids=[str(self.search.pk)]))
         self.assertEqual(result, [job])
@@ -362,11 +362,13 @@ class ApifyGroupIsolationTests(TestCase):
         with patch("apps.jobs.sources.apify_linkedin.requests.post", side_effect=fake_post):
             groups = ApifyLinkedInSource().fetch_groups([self.role_a, self.role_b, self.company], 24)
 
-        by_label = {group["label"]: group for group in groups}
-        role_group = by_label["job_role · Roma, Italia"]
-        self.assertIsNone(role_group["error"])
-        self.assertEqual([o["saved_search_id"] for o in role_group["offers"]], [self.role_b.pk, None])
-        self.assertIsInstance(by_label["company · Zurich, Switzerland"]["error"], requests.exceptions.HTTPError)
+        # Sprint 87 (A23): una chiamata per ricerca, ogni offerta attribuita
+        # alla ricerca della sua chiamata.
+        by_search = {group["search"].pk: group for group in groups}
+        for role in (self.role_a, self.role_b):
+            self.assertIsNone(by_search[role.pk]["error"])
+            self.assertEqual({o["saved_search_id"] for o in by_search[role.pk]["offers"]}, {role.pk})
+        self.assertIsInstance(by_search[self.company.pk]["error"], requests.exceptions.HTTPError)
 
     def test_company_offers_are_attributed_to_the_company_search(self):
         item = {"id": 3, "title": "t", "companyName": "ubs", "location": "l", "description": "d", "jobUrl": "https://x"}
@@ -673,17 +675,19 @@ class SearchTypeChangePlanLimitTests(APITestCase):
             user=self.user, search_type="company", keywords="UBS", city="Roma", country="Italia", is_active=True
         )
 
-    def test_free_type_change_of_an_active_search_deactivates_the_other_of_that_type(self):
+    def test_type_change_of_an_active_search_does_not_switch_off_others(self):
+        # Sprint 87 (A22): il conteggio è per ricerca, non più per tipo: cambiare
+        # tipo non spegne altre ricerche (prima su Free spegneva l'altra del
+        # nuovo tipo).
         self._setup(User.Plan.FREE)
         response = self.client.patch(f"/api/searches/{self.role.pk}/", {"search_type": "company"}, format="json")
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data["deactivated_previous"]["id"], self.company.pk)
+        self.assertNotIn("deactivated_previous", response.data)
         self.company.refresh_from_db()
         self.role.refresh_from_db()
-        self.assertFalse(self.company.is_active)
+        self.assertTrue(self.company.is_active)
         self.assertTrue(self.role.is_active)
-        self.assertEqual(SavedSearch.objects.filter(user=self.user, is_active=True, search_type="company").count(), 1)
 
     def test_editing_other_fields_does_not_touch_other_searches(self):
         self._setup(User.Plan.FREE)

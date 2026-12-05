@@ -382,3 +382,15 @@ class DataExportDownloadView(APIView):
         )
         response["Cache-Control"] = "private, no-store"
         return response
+
+
+class DismissNewsView(APIView):
+    """"Non mostrare più" del pop-up delle novità (Sprint 87, A27): salva la
+    versione in vigore; la versione successiva compare di nuovo."""
+
+    def post(self, request):
+        from .news import NEWS_VERSION
+
+        User.objects.filter(pk=request.user.pk).update(news_dismissed_version=NEWS_VERSION)
+        request.user.news_dismissed_version = NEWS_VERSION
+        return Response({"news_version": None})

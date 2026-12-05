@@ -3,6 +3,7 @@ import zoneinfo
 from datetime import timedelta
 
 from celery import shared_task
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.utils import formats, timezone
@@ -10,7 +11,7 @@ from django.utils.translation import gettext as _
 
 from apps.searches.services import get_active_searches
 
-from .collection import collect_jobs_for_user
+from .collection import WINDOW_HOURS, collect_jobs_for_user
 from .models import DailyQuota, RunLog
 from .scoring import score_jobs, unscored_jobs_to_retry
 
@@ -38,6 +39,10 @@ COLLECTION_STALE_AFTER = timedelta(hours=2)
 class CollectionAlreadyInProgress(Exception):
     """Raccolta manuale respinta senza alcuna chiamata ad Apify: l'utente ha
     già una raccolta in corso (manuale o automatica)."""
+
+
+class CollectionWeekendPause(Exception):
+    """Sprint 87 (A26): niente raccolte il sabato e la domenica."""
 
 
 class CollectionDailyLimitReached(Exception):
@@ -83,10 +88,11 @@ def _run_collection_cycle(user):
     Solleva `CollectionFailed` se tutte le chiamate di gruppo falliscono."""
     started_at = timezone.now()
 
-    result = collect_jobs_for_user(user)
+    result = collect_jobs_for_user(user, window_hours=collection_window_hours(user))
     created_ids = {job.pk for job in result.created}
     retry = list(unscored_jobs_to_retry(user).exclude(pk__in=created_ids))
-    scored_ids = {job.pk for job in score_jobs(result.created + retry)}
+    usage = []
+    scored_ids = {job.pk for job in score_jobs(result.created + retry, usage=usage)}
 
     collected = len(result.created)
     scored = len(created_ids & scored_ids)
@@ -99,7 +105,14 @@ def _run_collection_cycle(user):
         f"scartati_campi_mancanti={result.discarded_missing} "
         f"scartati_troppo_lunghi={result.discarded_too_long} "
         f"scartati_duplicati={result.discarded_duplicate} "
-        f"gruppi={len(result.groups)} gruppi_falliti={groups_failed}"
+        f"gruppi={len(result.groups)} gruppi_falliti={groups_failed}",
+        # Sprint 87 (A24): screening senza AI e token dello scoring, per
+        # tarare tetti e costi.
+        f"ricevuti={result.received} doppioni_titolo={result.discarded_same_title} "
+        f"scartati_seniority={result.discarded_seniority} oltre_tetto={result.discarded_over_cap} "
+        f"valutati={len(scored_ids)} chiamate_ai={len(usage)} "
+        f"token_in={sum(u['input'] for u in usage)} token_out={sum(u['output'] for u in usage)} "
+        f"token_cache_letti={sum(u['cache_read'] for u in usage)} token_cache_scritti={sum(u['cache_write'] for u in usage)}",
     ]
     for group in result.groups:
         outcome = f"ERRORE {group['error']}" if group["error"] else f"ok, offerte={group['offers']}"
@@ -131,6 +144,24 @@ def user_zone(user):
         return zoneinfo.ZoneInfo(user.timezone or DEFAULT_TIMEZONE)
     except (zoneinfo.ZoneInfoNotFoundError, ValueError):
         return zoneinfo.ZoneInfo(DEFAULT_TIMEZONE)
+
+
+def is_weekend_for(user, now=None):
+    """Sprint 87 (A26): sabato o domenica nel fuso dell'utente (nessuna
+    raccolta). Disattivabile solo negli ambienti di prova
+    (`COLLECTION_WEEKEND_PAUSE=false`)."""
+    if not settings.COLLECTION_WEEKEND_PAUSE:
+        return False
+    return (now or timezone.now()).astimezone(user_zone(user)).weekday() >= 5
+
+
+def collection_window_hours(user, now=None):
+    """Annunci delle ultime 24 ore; il lunedì (fuso dell'utente) 72 ore, per
+    coprire il weekend senza raccolte (A26)."""
+    if not settings.COLLECTION_WEEKEND_PAUSE:
+        return WINDOW_HOURS
+    local = (now or timezone.now()).astimezone(user_zone(user))
+    return 72 if local.weekday() == 0 else WINDOW_HOURS
 
 
 def collection_done_message(user, done_at):
@@ -199,6 +230,10 @@ def run_manual_collection_for_user(user):
     senza punteggio. La quota è riservata prima della chiamata e restituita
     se la raccolta fallisce del tutto, stesso schema di
     `apps.cv.manual_generation`."""
+    if is_weekend_for(user):
+        raise CollectionWeekendPause(
+            _("Nel fine settimana non si raccoglie: lunedì la raccolta prende gli annunci degli ultimi tre giorni.")
+        )
     with transaction.atomic():
         locked_user = User.objects.select_for_update().get(pk=user.pk)
         if _collection_lock_is_active(locked_user):
@@ -239,6 +274,9 @@ def run_automatic_collection_for_user(user):
         if not get_active_searches(user).exists():
             _log(user, RunLog.Status.SKIPPED, "automatica saltata: nessuna ricerca attiva")
             return {"skipped": "no_searches"}
+        if is_weekend_for(user):
+            _log(user, RunLog.Status.SKIPPED, "automatica saltata: fine settimana")
+            return {"skipped": "weekend"}
         try:
             quota = _reserve_collection_quota(user)
         except CollectionDailyLimitReached:

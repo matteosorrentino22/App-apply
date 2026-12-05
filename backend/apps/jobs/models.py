@@ -94,6 +94,9 @@ class Job(models.Model):
     # Etichetta "Desiderio" (Sprint 84, A19): giudizio sì/no severo dell'AI
     # sull'affinità con il lavoro dei desideri, da qualunque ricerca arrivi.
     is_wish_match = models.BooleanField(default=False)
+    # Sprint 87 (SPEC-DELTA A25): punteggio sotto 6 → corrispondenze e gap non
+    # generati nello scoring, ma all'apertura del dettaglio (una volta sola).
+    score_details_pending = models.BooleanField(default=False)
 
     # Numero di candidati riportato da LinkedIn (solo raccolta via Apify,
     # sprint corrente): quando l'annuncio è troppo recente/troppo popolare
@@ -216,6 +219,9 @@ class DailyQuota(models.Model):
     # Import del CV in onboarding/profilo (Sprint 66): chiamata AI costosa,
     # tetto giornaliero uguale per tutti i piani, nessuna estensione a credito.
     cv_import_count = models.PositiveIntegerField(default=0)
+    # Sprint 87 (A25): corrispondenze e gap preparati all'apertura dei job
+    # sotto 6 (limite giornaliero Pro 30 / Free 10 dal `.env`).
+    score_details_count = models.PositiveIntegerField(default=0)
 
     class Meta:
         constraints = [

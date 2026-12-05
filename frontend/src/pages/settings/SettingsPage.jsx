@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react'
-import { FileText, Gauge, Globe, ImageIcon, Languages, Lock, Mail, RefreshCw, Search, Shield, Star, Type } from 'lucide-react'
+import { FileText, Gauge, Globe, ImageIcon, Languages, Mail, Shield, Type } from 'lucide-react'
 import { useAuth } from '../../auth/AuthContext'
 import { useLanguage } from '../../i18n/LanguageContext'
 import { updateMe } from '../../api/auth'
-import { fetchJobWish, fetchSearches, fetchSearchLimits } from '../../api/searches'
 import { getTextSize } from '@/lib/textSize'
 import { ApiError } from '../../api/client'
 import { SUPPORTED_LANGUAGES } from '../../i18n/translations'
@@ -13,14 +12,11 @@ import LogoutButton from '@/components/LogoutButton'
 import TimezoneSelect from '@/components/TimezoneSelect'
 import NotificationsRow from '@/components/settings/NotificationsRow'
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsList'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Sheet, SheetBody, SheetContent, SheetFooter, SheetHeader } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
-import { QUARTER_HOURS, timeZoneLabel } from '../../utils/collection'
 
 // Impostazioni (Sprint 78, mockup `impostazioni`): elenco a gruppi al posto
 // della pagina unica `AccountPage` (Sprint 20–77). Ricerche, limiti di oggi e
@@ -79,30 +75,13 @@ export default function SettingsPage() {
   const { t, lang, setLang } = useLanguage()
   const { user, refreshUser } = useAuth()
   const { showToast } = useToast()
-  const [searches, setSearches] = useState(null)
-  const [limits, setLimits] = useState(null)
-  const [wish, setWish] = useState(null)
   const [sheet, setSheet] = useState(null)
   // Stato ottimistico (come prima): il controllo risponde subito al tocco.
   const [cvLanguageMode, setCvLanguageMode] = useState(user?.cv_language_mode)
   const [cvIncludePhoto, setCvIncludePhoto] = useState(user?.cv_include_photo ?? false)
   const [notificationsEnabled, setNotificationsEnabled] = useState(user?.notifications_enabled ?? true)
   const [timeZone, setTimeZone] = useState(user?.timezone || 'Europe/Rome')
-  const [savingAuto, setSavingAuto] = useState(false)
 
-  useEffect(() => {
-    fetchSearches()
-      .then(setSearches)
-      .catch(() => setSearches([]))
-    fetchSearchLimits()
-      .then(setLimits)
-      .catch(() => setLimits(null))
-    if (user?.plan === 'pro') {
-      fetchJobWish()
-        .then(setWish)
-        .catch(() => setWish(null))
-    }
-  }, [user?.plan])
 
   async function handleSettingChange(patch) {
     try {
@@ -117,11 +96,6 @@ export default function SettingsPage() {
     }
   }
 
-  async function handleAutoChange(patch) {
-    setSavingAuto(true)
-    await handleSettingChange(patch)
-    setSavingAuto(false)
-  }
 
   async function handleNotificationsPreference(enabled) {
     setNotificationsEnabled(enabled)
@@ -130,26 +104,6 @@ export default function SettingsPage() {
 
   if (!user) return null
 
-  const isPro = user.plan === 'pro'
-  const activeSearches = (searches || []).filter((search) => search.is_active).length
-  // Sprint 84 (A17): per i Pro ogni città attiva conta come una ricerca attiva.
-  const searchesSubtitle =
-    searches == null
-      ? ''
-      : isPro && limits
-        ? t('settings.activeCitiesOf').replace('{used}', limits.active_cities).replace('{max}', limits.max_active_cities)
-        : activeSearches === 0
-        ? t('settings.searchesNoneActive')
-        : activeSearches === 1
-          ? t('settings.searchesOneActive')
-          : t('settings.searchesManyActive').replace('{count}', activeSearches)
-  const wishSubtitle = !isPro
-    ? t('settings.wishProOnly')
-    : !wish?.exists
-      ? t('settings.wishNotSet')
-      : `${wish.is_active ? t('settings.wishOn') : t('settings.wishOff')} · ${wish.cities.join(', ')}`
-  const autoOn = isPro && user.auto_collection_enabled
-  const autoTime = user.auto_collection_time || '07:00'
   const cvLanguageOptions = [
     { value: 'job_language', label: t('onboarding.cvLanguageJob') },
     { value: 'english', label: t('onboarding.cvLanguageEnglish') },
@@ -175,77 +129,6 @@ export default function SettingsPage() {
         <p className="w-full text-xs opacity-80">{t('account.creditHint')}</p>
       </section>
 
-      <SettingsGroup title={t('settings.groupSearch')}>
-        <SettingsRow icon={Search} title={t('account.searchesTitle')} subtitle={searchesSubtitle} to="/settings/searches" testId="settings-searches" />
-        <SettingsRow
-          icon={Star}
-          title={
-            <span className="flex flex-wrap items-center gap-2">
-              {t('wish.title')}
-              {isPro ? null : (
-                <Badge variant="neutral" className="gap-1 text-xs">
-                  <Lock className="h-3 w-3" aria-hidden="true" />
-                  PRO
-                </Badge>
-              )}
-            </span>
-          }
-          subtitle={wishSubtitle}
-          to="/settings/wish"
-          testId="settings-wish"
-        />
-        <SettingsRow
-          icon={RefreshCw}
-          title={
-            <span className="flex flex-wrap items-center gap-2">
-              {t('home.autoCollectTitle')}
-              {isPro ? null : (
-                <Badge variant="neutral" className="gap-1 text-xs">
-                  <Lock className="h-3 w-3" aria-hidden="true" />
-                  PRO
-                </Badge>
-              )}
-            </span>
-          }
-          subtitle={
-            !isPro
-              ? t('settings.autoCollectProOnly')
-              : autoOn
-                ? `${t('settings.autoCollectAt').replace('{time}', autoTime)} · ${timeZoneLabel(t, user.timezone)}`
-                : t('settings.autoCollectOff')
-          }
-          testId="settings-auto-collection"
-          trailing={
-            <Switch
-              checked={autoOn}
-              disabled={!isPro || savingAuto}
-              label={t('home.autoCollectTitle')}
-              onCheckedChange={(checked) => handleAutoChange({ auto_collection_enabled: checked })}
-            />
-          }
-        >
-          {autoOn ? (
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm font-semibold text-foreground" id="settings-auto-time-label">
-                {t('home.autoCollectTimeLabel')}
-              </span>
-              <Select value={autoTime} disabled={savingAuto} onValueChange={(value) => handleAutoChange({ auto_collection_time: value })}>
-                <SelectTrigger aria-labelledby="settings-auto-time-label" className="w-32 font-bold">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className="max-h-72">
-                  {QUARTER_HOURS.map((value) => (
-                    <SelectItem key={value} value={value}>
-                      {value}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          ) : null}
-          {!isPro ? <p className="mt-1 text-sm text-muted-foreground">{t('home.autoCollectProPitch')}</p> : null}
-        </SettingsRow>
-      </SettingsGroup>
 
       <SettingsGroup title={t('settings.groupDocuments')}>
         <SettingsRow

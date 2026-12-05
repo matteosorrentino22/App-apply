@@ -140,6 +140,7 @@ class UserOnboardingSerializer(serializers.ModelSerializer):
             "legal_acceptances",
             "profile_status",
             "wish_filter_available",
+            "news_version",
         ]
         # extra_credit è gestito solo da amministratore (Django Admin, §3
         # funzionali "Gestione account": nessun checkout/pagamento in UI) —
@@ -155,6 +156,15 @@ class UserOnboardingSerializer(serializers.ModelSerializer):
     legal_acceptances = serializers.SerializerMethodField()
     profile_status = serializers.SerializerMethodField()
     wish_filter_available = serializers.SerializerMethodField()
+    news_version = serializers.SerializerMethodField()
+
+    def get_news_version(self, user):
+        # Sprint 87 (A27): versione del pop-up delle novità da mostrare, o null
+        # se l'utente l'ha già chiusa con "Non mostrare più" (o si è
+        # registrato dopo il rilascio). Il testo è nel frontend.
+        from .news import NEWS_VERSION
+
+        return NEWS_VERSION if user.news_dismissed_version < NEWS_VERSION else None
 
     def get_wish_filter_available(self, user):
         # Sprint 84 (A19): il chip "Lavoro dei desideri" dei filtri compare se

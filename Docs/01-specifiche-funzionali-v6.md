@@ -1,7 +1,7 @@
 # Specifiche Funzionali — App di ricerca lavoro e generazione CV
 
 > **Documento:** 01 — Specifiche funzionali
-> **Versione:** 6 — descrive l'as-is al 2026-11-14 (Sprint 66 sicurezza, Sprint 67 privacy e GDPR, Sprint 68 lista job, scoring e raccolta, Sprint 69 generazione, editor e chat, Sprint 70 account, profilo, notifiche e frontend, Sprint 71 testi del server in italiano e inglese, Sprint 73 navigazione a 3 voci, Sprint 74 lista Jobs, Sprint 75 dettaglio job e Sprint 76 editor, Sprint 78 profilo e impostazioni e Sprint 79 accesso, onboarding e pagine legali e Sprint 80 rifinitura e Sprint 81 correzioni dopo la prova su iPhone e Sprint 82 attività come chip, stipendio e contratto e Sprint 83 anteprima PDF su iPhone e Android del redesign UI, Sprint 84 ricerche su più città, modalità di lavoro, lavoro dei desideri e dimensione del testo, Sprint 86 massimali delle ricerche configurabili, Sprint 77 raccolta automatica Pro)
+> **Versione:** 6 — descrive l'as-is al 2026-11-14 (Sprint 66 sicurezza, Sprint 67 privacy e GDPR, Sprint 68 lista job, scoring e raccolta, Sprint 69 generazione, editor e chat, Sprint 70 account, profilo, notifiche e frontend, Sprint 71 testi del server in italiano e inglese, Sprint 73 navigazione a 3 voci, Sprint 74 lista Jobs, Sprint 75 dettaglio job e Sprint 76 editor, Sprint 78 profilo e impostazioni e Sprint 79 accesso, onboarding e pagine legali e Sprint 80 rifinitura e Sprint 81 correzioni dopo la prova su iPhone e Sprint 82 attività come chip, stipendio e contratto e Sprint 83 anteprima PDF su iPhone e Android del redesign UI, Sprint 84 ricerche su più città, modalità di lavoro, lavoro dei desideri e dimensione del testo, Sprint 86 massimali delle ricerche configurabili, Sprint 87 sezione Ricerche, ricerche compatte, tetti di job, weekend e novità, Sprint 77 raccolta automatica Pro)
 > **Stato:** corrente. Documento vivo: va aggiornato nello stesso commit dello sprint che cambia il comportamento dell'app (regola in `CLAUDE.md` → "Workflow sprint").
 > **Ambito:** descrive *cosa fa oggi* l'applicazione (non *come* è costruita).
 > **Riferimenti incrociati:**
@@ -254,20 +254,33 @@ La sezione "risultati chiave" **non esiste**. "Areas of Expertise" è un contenu
 
 ### 4.2 Ricerche
 
-- Ogni ricerca salvata ha: **tipo** (*Job role keyword* o *Company*), **keywords**, **paese** e **città** e, solo per i Pro, la **modalità di lavoro** (Sprint 84).
-  - **Paese e città** (Sprint 84, SPEC-DELTA A17): prima si sceglie il **paese** da un elenco (nomi nella lingua dell'interfaccia, salvati in inglese), poi le **città**, come chip: **Free 1, Pro fino a 5** per ricerca. I suggerimenti delle città sono solo quelli del paese scelto e i nomi sono salvati in inglese (verso la fonte la località è sempre "City, Country" in inglese: prima una località scritta in italiano poteva finire negli USA). Ogni città è cercata in un **raggio fisso di circa 40 km** (25 miglia).
-  - Esempi: *Job role — "IT Project Manager" — Rome, Milan · Italy*; *Company — "Nome Azienda" — Milan · Italy*.
-  - **Modalità di lavoro** (Sprint 84, A18, solo Pro): Qualsiasi (predefinita) / Remoto / Ibrido / In sede; la fonte cerca solo annunci con quella modalità (filtro non garantito dalla fonte: la modalità mostrata sul job viene comunque dall'AI, §4.4). Per i Free il controllo è visibile ma bloccato con il badge PRO e "Scegliere remoto, ibrido o in sede è incluso nel piano Pro.".
-  - Per le ricerche **Company** la fonte filtra davvero per azienda, non per corrispondenza testuale sulle keywords (sprint-39). Tipo, più città, modalità di lavoro e la ricerca nascosta del lavoro dei desideri sono le sole deviazioni accettate dal vincolo "solo keywords e località" (§5.10).
-- Le ricerche si gestiscono da **Impostazioni → Ricerche salvate** (dallo Sprint 78 una sottopagina, §4.22): si creano, si modificano, si eliminano (con conferma), si attivano e si disattivano. La prima si crea in onboarding.
-- Una ricerca nuova creata da Impostazioni **nasce disattivata**. Solo le ricerche **attive** producono job, sia nella raccolta automatica sia in quella manuale.
-- **Limiti per piano** (i numeri sotto sono i valori predefiniti; dallo Sprint 86 l'amministratore li cambia dalla configurazione del server, senza nuovo codice, e l'app mostra sempre quelli in vigore):
-  - **Free:** fino a **10 ricerche salvate**, di cui al massimo **1 attiva per tipo** (quindi fino a 2 in totale: 1 Job role e 1 Company). Se si attiva una ricerca di un tipo che ne ha già una attiva, la precedente viene **disattivata automaticamente**; la ricerca dell'altro tipo non cambia. Un avviso indica il nome della ricerca disattivata (Sprint 68). Lo stesso vale se si **cambia il tipo** di una ricerca attiva (Job role ↔ Company): conta come un'attivazione nel nuovo tipo e spegne l'eventuale altra ricerca attiva di quel tipo, con lo stesso avviso.
-  - **Pro:** fino a **100 ricerche salvate** e fino a **50 città attive** in totale (Sprint 84: **ogni città di una ricerca in uso conta come una ricerca attiva**, comprese quelle del lavoro dei desideri, contate una volta sola), divisibili liberamente tra i due tipi. Oltre i limiti l'operazione è rifiutata con un messaggio ("Hai raggiunto il numero massimo di città attive per il tuo piano (50)."), anche aggiungendo città a una ricerca già attiva; togliere città è sempre possibile. Il pannello della ricerca mostra "Ogni città conta come una ricerca attiva: ne usi n di 50" e la pagina Ricerche salvate "Città attive n di 50".
-- **Downgrade Pro→Free:** tutte le ricerche vengono **disattivate** e nessuna viene riattivata in automatico.
-  - Le ricerche salvate restano tutte, anche se sono più di 10. In questo caso non se ne possono creare di nuove finché, eliminandone, non si scende sotto le 10.
-  - Le ricerche esistenti restano attivabili entro il limite Free; una ricerca con più di una città non si può attivare finché non resta una sola città. Anche il lavoro dei desideri viene spento (§4.23).
-- **Ricerche di prima dello Sprint 84:** migrate a "paese + 1 città" senza perderne nessuna; un paese vuoto è stato ricavato dalle altre ricerche con la stessa città.
+Dallo Sprint 87 (SPEC-DELTA A21–A23) le ricerche hanno una **sezione propria** e sono **compatte**: una ricerca contiene più ruoli o più aziende e più città. I numeri sotto sono i valori predefiniti: l'amministratore li cambia dalla configurazione del server (Sprint 86–87) e l'app mostra sempre quelli in vigore.
+
+- Ogni ricerca salvata ha:
+  - **tipo**: *Ruolo* (job role keyword) o *Azienda* (company);
+  - **nome** facoltativo (vuoto = il primo elemento);
+  - una **lista ordinata di elementi**: ruoli o parole chiave per il tipo Ruolo, aziende per il tipo Azienda. L'ordine è la **priorità**: si riordina con le frecce ↑ ↓ e i primi vengono cercati per primi;
+  - **paese** da un elenco (Sprint 84: nomi nella lingua dell'interfaccia, salvati in inglese) e **Dove**: **Città** (chip, suggerimenti solo del paese scelto, raggio fisso di circa 40 km) oppure, solo Pro, **Tutto il paese**. Verso la fonte la località è sempre in inglese ("City, Country" o il solo paese);
+  - **modalità di lavoro** (Sprint 84, A18, solo Pro): Qualsiasi (predefinita) / Remoto / Ibrido / In sede; filtro della fonte non garantito, la modalità mostrata sul job viene comunque dall'AI (§4.4).
+  - Esempi: *Ruolo — "Prodotto" — Product Manager, Product Owner — Milano, Torino · Italia*; *Azienda — "Fintech in Svizzera" — 8 aziende — Tutta la Svizzera*.
+  - Per le ricerche **Azienda** la fonte filtra davvero per azienda, non per testo (sprint-39). Tipo, più elementi, più città, tutto il paese, modalità di lavoro e la ricerca nascosta del lavoro dei desideri sono le sole deviazioni accettate dal vincolo "solo keywords e località" (§5.10).
+- **Limiti per piano** (il conteggio è **per ricerca**, non più per città né per tipo):
+
+| | Free | Pro |
+|---|---|---|
+| Ricerche salvate | **1** in tutto | 100 |
+| Ricerche attive | 1 | **5** (il lavoro dei desideri è in più) |
+| Ruoli per ricerca | 1 | 5 |
+| Aziende per ricerca | 5 | 20 |
+| Città per ricerca | 5 | 10, oppure tutto il paese |
+| Job per raccolta (tetto della ricerca) | Ruolo 30, Azienda 50 | Ruolo 100, Azienda 150 |
+
+- La sezione **Ricerche** (4ª voce della barra, §4.24) le crea, modifica, elimina (con conferma), attiva e spegne; la prima si crea in onboarding. "Nuova" è disattivato quando si è al massimo di ricerche salvate (per i Free: una). Provando ad attivare una ricerca oltre il massimale compare l'avviso "Hai già 5 ricerche attive. Spegnine una per attivarne un'altra: ogni ricerca può contenere più ruoli o aziende e più città." (Free: una sola attiva); nessuna ricerca viene spenta in automatico (prima, sul Free, attivare una ricerca spegneva quella dello stesso tipo).
+- Il pannello della ricerca mostra il **tetto di job**: "Riceverai al massimo N job per raccolta da questa ricerca. Metti in alto i ruoli (le aziende) più importanti: vengono cercati per primi.". La card mostra tipo, modalità, nome, elementi ("A, B, C e altre N"), località ("Milano, Torino +2 · Italia" o "Tutto il paese · Svizzera"), "Fino a N job per raccolta" e l'interruttore Attiva / Spenta.
+- Una ricerca nuova **nasce spenta**. Solo le ricerche **attive** producono job, nella raccolta automatica e in quella manuale.
+- **Downgrade Pro→Free:** tutte le ricerche vengono **spente** e nessuna si riattiva da sola; restano salvate (anche più di una, ma non se ne creano altre). Una ricerca oltre i limiti Free (più ruoli, più di 5 città, tutto il paese) non si attiva finché non rientra. Anche il lavoro dei desideri viene spento (§4.23).
+- **Migrazione dello Sprint 87:** le ricerche Pro con stesso tipo, paese e modalità sono state **unite** (attive e spente separatamente, così nulla di spento si è acceso), con gli elementi nell'ordine di creazione; oltre il massimale di elementi è stata creata una ricerca in più; con più di 10 città la ricerca è passata a "Tutto il paese". Sono rimaste attive al massimo **5** ricerche unite: prima quelle che contenevano più ricerche attive, a parità la più vecchia. Il nome è vuoto (si vede il primo elemento). Le ricerche **Free** sono state **tutte spente**: l'utente sceglie quale tenere. Job e filtri salvati che puntavano a una ricerca unita puntano a quella che resta.
+- Ricerche di prima dello Sprint 84: migrate a "paese + 1 città"; un paese vuoto è stato ricavato dalle altre ricerche con la stessa città.
 
 ### 4.3 Fonte delle offerte
 
@@ -292,12 +305,18 @@ La sezione "risultati chiave" **non esiste**. "Areas of Expertise" è un contenu
 ### 4.4 Ciclo quotidiano
 
 - **Una raccolta al giorno per utente** (Sprint 77, al posto della raccolta notturna delle 02:00 per tutti): **automatica** per i Pro che la attivano, all'orario scelto (§4.14), oppure **manuale** con "Raccogli ora" (tutti i piani). Il giorno è quello di Europe/Rome (azzeramento a mezzanotte, come gli altri massimali); senza ricerche attive non si raccoglie e il giorno non viene consumato.
-  - Riguarda le offerte pubblicate nelle **24 ore precedenti**; il vincolo è applicato alla fonte.
-  - Le ricerche attive dell'utente sono raggruppate per tipo, **città** e (Sprint 84) **modalità di lavoro**: una richiesta alla fonte per gruppo (una ricerca con 3 città fa 3 richieste), con raggio di 25 miglia e al massimo **150 risultati per richiesta** (`MAX_ITEMS_PER_CALL`). I doppioni tra città vicine sono eliminati dalla deduplica. Le ricerche nascoste del lavoro dei desideri (§4.23) si raccolgono come le altre.
-  - **Non esiste più alcun tetto per piano o per notte**, né un cap di intake: tutte le offerte valide raccolte vengono valutate e mostrate (Sprint 46). Il piano non influisce sul volume raccolto.
-- **Scoring** di ogni offerta raccolta:
-  - **punteggio di affinità da 1 a 10** rispetto al profilo master (Sprint 47), con una **breve motivazione** (al massimo circa 2 frasi);
-  - **corrispondenze** (*match*) e **lacune** (*gap*), ciascuna con un'etichetta breve e una motivazione di una frase.
+  - **Solo dal lunedì al venerdì** (Sprint 87, A26), nel fuso dell'utente: il sabato e la domenica nessuna raccolta, né manuale né automatica. Nella lista "Raccogli" è disattivato con il messaggio "Nel weekend non si raccolgono job." (spiega che si cercano solo annunci delle ultime 24 ore, che nel weekend se ne pubblicano pochissimi, consiglia di raccogliere la sera) e l'ora dell'ultima raccolta. Una raccolta automatica il cui orario cade dopo la mezzanotte del venerdì (ora locale) è di sabato e viene saltata.
+  - Riguarda le offerte pubblicate nelle **24 ore precedenti**; il **lunedì** quelle delle **ultime 72 ore**, per coprire il weekend (stessi tetti). Il vincolo è applicato alla fonte.
+  - **Una richiesta alla fonte per ricerca attiva** (Sprint 87, A23), con tutti gli elementi e tutte le località della ricerca, raggio di 25 miglia per le città (nessun raggio per "tutto il paese") e il **tetto di job** della ricerca (§4.2). Prima (sprint-39) le ricerche erano raggruppate per tipo e città. Le ricerche nascoste del lavoro dei desideri (§4.23) si raccolgono come le altre, con un tetto di 30.
+  - **Screening senza AI** (Sprint 87, A24), prima dello scoring:
+    - si **scartano** i **doppioni** (stesso titolo e azienda, anche in città diverse, rispetto alla raccolta e ai job degli ultimi 14 giorni) e i job con **seniority molto lontana** dal profilo: stage o tirocinio con 3 o più anni di esperienza nel profilo, junior o entry level con 8 o più, ruoli direttivi (Head of, Director, VP, Chief…) con meno di 4, anni richiesti dalla fonte che superano di oltre 6 quelli del profilo. Gli anni del profilo vengono dalle date delle esperienze; senza date non si scarta mai per seniority;
+    - gli altri si **ordinano**: prima i job delle ricerche per **azienda**, poi un **pre-punteggio** calcolato dall'app (somiglianza del titolo con gli elementi della ricerca e con i ruoli del profilo, competenze e tecnologie del profilo nel titolo e nella descrizione, parole del lavoro dei desideri, seniority, meno candidati, annuncio delle ultime 24 ore). Il pre-punteggio **non si mostra mai**;
+    - solo i primi **150 (Pro) / 30 (Free)** al giorno, più **30** del lavoro dei desideri, vanno allo scoring e **compaiono in lista**; gli altri sono scartati e non si vedono. Il diario tecnico conta ogni scarto.
+  - Dal 2026-12-05 il costo della fonte misurato è di circa 0,02 $ di avvio per richiesta più circa 0,0007 $ per job restituito (nessun minimo per richiesta).
+- **Scoring** di ogni offerta tenuta dallo screening:
+  - **punteggio di affinità da 1 a 10** rispetto al profilo master (Sprint 47), con una **motivazione di una riga** (dallo Sprint 87; prima fino a circa 2 frasi);
+  - **corrispondenze** (*match*) e **lacune** (*gap*), ciascuna con un'etichetta breve e una motivazione di una frase. **Scoring in due tempi** (Sprint 87, A25): corrispondenze e gap arrivano subito **solo se il punteggio è almeno 6**; per i job **sotto 6** si preparano **quando l'utente apre il dettaglio** ("Stiamo preparando corrispondenze e gap…", qualche secondo), una volta sola per job, al massimo **30 al giorno per i Pro e 10 per i Free** (oltre: "Hai già preparato corrispondenze e gap per N offerte oggi: riprova domani.");
+  - al modello arriva la descrizione accorciata a circa 6.000 caratteri (Sprint 87; circa il 16 % degli annunci è più lungo).
   - Il punteggio segue una **rubrica per fascia**, basata sui requisiti "obbligatori" dell'offerta soddisfatti o mancanti:
     - 9–10: tutti soddisfatti;
     - 7–8: manca al più un elemento secondario;
@@ -627,7 +646,7 @@ Le statistiche si caricano all'apertura della lista e si ricaricano dopo una rac
 
 ### 4.14 Raccolta del giorno: manuale "Raccogli ora" e automatica Pro (Sprint 44; Sprint 77)
 
-**Regola (Sprint 77).** **Una raccolta al giorno per utente**, automatica o manuale, su tutti i piani, **senza estensione a credito**: ogni raccolta costa chiamate alla fonte (Apify). Il giorno è quello di **Europe/Rome** (azzeramento a mezzanotte). Senza ricerche attive non si chiama la fonte e il giorno **non** viene consumato.
+**Regola (Sprint 77).** **Una raccolta al giorno per utente**, automatica o manuale, su tutti i piani, **dal lunedì al venerdì** (Sprint 87: nel weekend il pulsante è disattivato e il pannello lo spiega, §4.4), **senza estensione a credito**: ogni raccolta costa chiamate alla fonte (Apify). Il giorno è quello di **Europe/Rome** (azzeramento a mezzanotte). Senza ricerche attive non si chiama la fonte e il giorno **non** viene consumato.
 
 **Pannello "Raccogli nuovi job"** (pulsante Raccogli accanto al titolo della lista, o "Raccogli ora" nello stato vuoto di Raccolti; mockup `collect-free`, `collect-pro`, `collect-running`): testo introduttivo, riquadro che spiega che il raccoglitore prende **solo i job pubblicati nelle ultime 24 ore**, pulsante **"Raccogli ora"**, la riga "1 raccolta al giorno, automatica o manuale" e, sotto, il riquadro **"Raccolta automatica"**. Il mockup `collect-pro` mostra automatica e manuale come due limiti separati: vale la regola della raccolta unica.
 
@@ -641,9 +660,9 @@ Le statistiche si caricano all'apertura della lista e si ricaricano dopo una rac
 - Per concedere una seconda raccolta lo stesso giorno l'amministratore usa un'azione dedicata in Django Admin (Sprint 68).
 
 **Raccolta automatica (solo Pro).**
-- Interruttore "Raccolta automatica" e **orario di avvio** a quarti d'ora (predefinito 07:00), nel **fuso dell'utente** (il pannello lo indica: "Ora italiana" per Europe/Rome). L'automatica **non è mai preimpostata** (Sprint 81, scelta del committente): tutti i Pro, nuovi ed esistenti, partono con l'automatica spenta e la attivano da sé; finché è spenta resta la raccolta manuale.
+- Interruttore "Raccolta automatica" e **orario di avvio** a quarti d'ora (predefinito 07:00), nel **fuso dell'utente** (il pannello lo indica: "Ora italiana" per Europe/Rome), **dal lunedì al venerdì** ("Dal lunedì al venerdì alle HH:MM", Sprint 87). Dallo Sprint 87 l'interruttore è anche nella sezione Ricerche (non più in Impostazioni). L'automatica **non è mai preimpostata** (Sprint 81, scelta del committente): tutti i Pro, nuovi ed esistenti, partono con l'automatica spenta e la attivano da sé; finché è spenta resta la raccolta manuale.
 - **Free:** il riquadro è bloccato (badge PRO con lucchetto, interruttore disattivato) con l'invito "Con il piano Pro i nuovi job arrivano da soli…" e "Scopri il piano Pro" (porta a Impostazioni, dove c'è il piano; nessun acquisto in app).
-- Parte entro un quarto d'ora dall'orario scelto, una volta per giorno locale. Se a quell'ora la raccolta di oggi è già stata fatta a mano, o è in corso, o non ci sono ricerche attive, quel giorno è **saltata**. Attivandola o cambiando l'orario dopo l'orario di oggi, la prima raccolta è domani.
+- Parte entro un quarto d'ora dall'orario scelto, una volta per giorno locale, solo dal lunedì al venerdì. Se a quell'ora la raccolta di oggi è già stata fatta a mano, o è in corso, o non ci sono ricerche attive, o è sabato o domenica, quel giorno è **saltata**. Attivandola o cambiando l'orario dopo l'orario di oggi, la prima raccolta è domani.
 - Se fallisce del tutto il giorno viene restituito (si può raccogliere a mano); non viene ritentata in automatico lo stesso giorno.
 - Ora legale: un orario che quel giorno non esiste (es. 02:30 al passaggio all'ora legale) parte alle 03:00; uno ripetuto al ritorno all'ora solare parte una volta sola. Un orario vicino alla mezzanotte può partire dopo la mezzanotte e conta per il nuovo giorno.
 - A fine raccolta, se ci sono job nuovi, una notifica (§4.12).
@@ -866,10 +885,7 @@ Si salva con **"Salva modifiche"**, che salva tutte le sezioni: dallo Sprint 81 
 - caricando una nuova foto la precedente viene eliminata (Sprint 67).
 
 **Impostazioni** (voce di menu "Impostazioni", `/settings`; dallo Sprint 78 mockup `impostazioni`: un **elenco a gruppi** al posto della pagina unica con sette riquadri). In cima la card del **piano** (Free/Pro) con il **saldo del credito extra**, in sola lettura (§4.11). Poi:
-1. **Ricerca job**
-   - **Ricerche salvate** ("N attive"; per i Pro dallo Sprint 84 "N città attive su 50") → sottopagina `/settings/searches` (§4.2): in alto "Città attive n di 50" con una barra; una card per ricerca con tipo, modalità (se scelta), parole chiave, città · paese, interruttore "In uso" / "Disattivata", "Modifica" (pannello) ed "Elimina" (conferma in una finestra; prima era immediato). "Nuova ricerca" nella barra in basso (dallo Sprint 81 sopra la barra di tab, che resta visibile) apre un pannello con tipo (Ruolo / Azienda), parole chiave, paese (elenco), città (chip, Free 1 / Pro 5, con il raggio e il conteggio delle città attive), modalità di lavoro (Pro; bloccata per i Free) e l'avviso che la ricerca **nasce disattivata**. Sul Free, attivarne una spegne quella dello stesso tipo, con l'avviso che dice quale (Sprint 68). Errori del server (es. limite del piano) nel pannello o in cima alla pagina.
-   - **Lavoro dei desideri** (Sprint 84, §4.23) → sottopagina `/settings/wish`: sottotitolo "Attivo · città" / "Spento · città" / "Non impostato"; per i Free badge PRO e "Solo piano Pro".
-   - **Raccolta automatica** (Sprint 77): interruttore nell'elenco e, se attiva, orario di avvio a quarti d'ora ("Ogni giorno alle HH:MM · Ora italiana"); per i Free bloccata (badge PRO, "Solo piano Pro") con l'invito al Pro. Stesse regole del pannello di raccolta (§4.14).
+1. *(Dallo Sprint 87 il gruppo **Ricerca job** — ricerche salvate, lavoro dei desideri, raccolta automatica — è nella sezione **Ricerche**, §4.24; gli indirizzi `/settings/searches` e `/settings/wish` portano lì.)*
 2. **Documenti**: **Lingua del CV generato** (pannello: lingua dell'offerta o sempre in inglese) e **Includi la foto nel CV** (interruttore).
 3. **Account**
    - **Email di accesso** (Sprint 70, pannello): email attuale e cambio con nuovo indirizzo + password. Il server invia un link di conferma (valido 3 giorni) al nuovo indirizzo e un avviso a quello attuale ("se non sei stato tu, cambia la password"); l'app mostra "Ti abbiamo inviato un link di conferma a …". L'email di accesso cambia solo quando si apre il link (pagina "Nuova email di accesso", che funziona anche da un dispositivo non collegato); il link vale una volta sola. Se il nuovo indirizzo appartiene già a un altro account la risposta è la stessa ma non parte nessuna email; se lo diventa prima della conferma, la conferma è rifiutata. Senza invio di email configurato il pannello dice che il cambio non è disponibile. L'email mostrata sul CV (Profilo) è un dato diverso e non cambia.
@@ -898,13 +914,24 @@ Export ed eliminazione sono disponibili anche dalla schermata di accettazione de
 
 ### 4.23 Lavoro dei desideri (Sprint 84, SPEC-DELTA A19)
 
-- **Solo Pro**, uno per utente, in **Impostazioni → Ricerca job → Lavoro dei desideri** (mockup `desiderio-pro`), con l'interruttore **Attivo** (salva subito).
-- L'utente scrive una **descrizione** del lavoro che vorrebbe (fino a **1000 caratteri**, con contatore) e sceglie **paese** e **fino a 5 città**, come nelle ricerche (§4.2); le città contano come ricerche attive (contate una volta sola, anche se le keyword sono due). Si salva con "Salva".
+- **Solo Pro**, uno per utente, nella sezione **Ricerche → Lavoro dei desideri** (`/searches/wish`; fino allo Sprint 86 in Impostazioni; mockup `desiderio-pro`), con l'interruttore **Attivo** (salva subito). È **in più** alle 5 ricerche attive (Sprint 87).
+- L'utente scrive una **descrizione** del lavoro che vorrebbe (fino a **1000 caratteri**, con contatore) e sceglie **paese** e città (fino a 10 dallo Sprint 87, prima 5), come nelle ricerche (§4.2). Dallo Sprint 87 le città non contano più tra le ricerche attive; la chiamata alla fonte ha un tetto di 30 job e i job del desiderio hanno un tetto giornaliero proprio di 30 (§4.4). Si salva con "Salva".
 - Al salvataggio l'AI ricava dalla descrizione **1–2 keyword molto mirate** (meglio pochi job ma pertinenti), che diventano una ricerca **nascosta**: le keyword **non vengono mai mostrate** all'utente (né nella pagina né nelle ricerche salvate né come "Trovato con"), si ricavano di nuovo solo quando cambia la descrizione, e sono incluse solo nell'export dei dati (diritto di accesso). La descrizione si può cambiare al massimo **5 volte al giorno** (giorno Europe/Rome, nessun costo a credito); la pagina mostra quante modifiche restano. Se l'AI non risponde il desiderio non cambia e compare un messaggio.
 - Durante lo scoring ogni job può ricevere l'etichetta **Desiderio** (§4.4); card, dettaglio e filtro "Lavoro dei desideri" in §4.5.
 - Testo della pagina: "Ogni giorno cerchiamo lavori in linea con la tua descrizione. Durante la valutazione l'AI segna con ★ Desiderio i job, da qualunque ricerca arrivino, molto vicini a ciò che hai descritto. Le città contano come ricerche attive."
 - **Free:** pagina bloccata (mockup `desiderio-free`) con la spiegazione e "Scopri Pro", che porta alla pagina "I tuoi limiti di oggi" (`/settings/limits`, piano, credito e massimali; non esiste un acquisto self-service, §5.4). Al **downgrade** il desiderio viene spento, come le ricerche; resta salvato.
 - La descrizione è un dato personale: è nell'informativa (versione 1.2), nell'export e viene cancellata con l'account.
+
+### 4.24 Sezione Ricerche e pop-up delle novità (Sprint 87, SPEC-DELTA A21, A27)
+
+**Sezione Ricerche** (`/searches`, 4ª voce della barra: **Jobs · Profilo · Ricerche · Impostazioni**, mobile e desktop; mockup `ricerche-sezione-pro`, `ricerche-sezione-free`, `ricerche-limite-5`):
+- titolo "Ricerche" con il pulsante **"Nuova"** (disattivato al massimo di ricerche salvate);
+- riquadro "Ogni giorno valutiamo al massimo 150 job (Free: 30), scelti tra quelli più adatti a te: l'app mira ai lavori che fanno davvero al caso tuo.";
+- per i Pro, in cima: **Raccolta automatica** (§4.14) e **Lavoro dei desideri** ("Attivo · città · in più alle ricerche attive", §4.23);
+- "Le tue ricerche" con "n di 5 attive" (Free: "La tua ricerca", "1 di 1") e le card (§4.2); l'avviso del massimale di attive;
+- per i Free, sotto: raccolta automatica e lavoro dei desideri bloccati con il badge PRO e il riquadro "Sblocca con Pro" (5 ricerche attive invece di 1; fino a 5 ruoli o 20 aziende in 10 città o in tutto il paese; fino a 150 job valutati al giorno invece di 30; raccolta automatica, modalità di lavoro, lavoro dei desideri) con "Scopri Pro" (pagina dei limiti).
+
+**Pop-up delle novità** (mockup `novita-popup`): solo per gli utenti **già registrati** al rilascio (mai per chi si registra dopo). Titolo "Novità" con la data, 3–4 punti brevi, riquadro **"Da fare"** con le azioni richieste (Pro: "abbiamo unito le tue ricerche simili. Controlla quali tenere attive (al massimo 5)."; Free: "le tue ricerche sono state spente. Scegli quella da tenere attiva."), pulsante **"Vai alle Ricerche"**, **"Non mostrare più"** (salvato sull'account) e "Chiudi" (lo nasconde fino alla sessione successiva). Compare di nuovo solo alla versione successiva delle novità; il testo è nell'app, in italiano e in inglese, e si scrive a ogni sprint che lo richiede.
 
 ---
 
@@ -919,7 +946,7 @@ Export ed eliminazione sono disponibili anche dalla schermata di accettazione de
 7. **Scelta della lunghezza del CV.** L'obiettivo è sempre 1 pagina.
 8. **Ricalcolo dello score** dopo "colma i gap", dopo una modifica del profilo o dopo modifiche nell'editor. Non c'è nemmeno la rivalutazione dello storico dopo un cambio delle regole di scoring.
 9. **Generazione automatica di CV** (o di cover letter e messaggi) per qualunque job. Rimossa nello Sprint 45: tutto è su richiesta.
-10. **Filtri delle ricerche salvate oltre tipo, keywords e località**: tipo di contratto, raggio e altri criteri non sono disponibili. Deviazioni accettate: il tipo (Job role/Company, sprint-39) e, dallo Sprint 84, più città per ricerca con raggio fisso, la modalità di lavoro (solo Pro) e la ricerca nascosta del lavoro dei desideri (solo Pro).
+10. **Filtri delle ricerche salvate oltre tipo, keywords e località**: tipo di contratto, raggio e altri criteri non sono disponibili. Deviazioni accettate: il tipo (Job role/Company, sprint-39); dallo Sprint 84 più città per ricerca con raggio fisso, la modalità di lavoro (solo Pro) e la ricerca nascosta del lavoro dei desideri (solo Pro); dallo Sprint 87 più ruoli o aziende per ricerca in ordine di priorità e tutto il paese (solo Pro).
 11. **Notifiche diverse** da quella di fine raccolta automatica (Pro) e da quella di inattività, come avvisi al cambio stato o riepiloghi via email. Le uniche email inviate sono quelle di servizio dello Sprint 67 (verifica dell'indirizzo, tentativo di registrazione, recupero password, conferma di cancellazione, §4.1).
 12. *(Voce rimossa in v6: l'editor in-app del CV esiste dallo Sprint 51, §4.16.)*
 13. **Più profili master per utente.** Il profilo è uno solo (vedi §8).
@@ -1028,16 +1055,19 @@ Formato: checklist di condizioni verificabili sull'as-is.
 - ☐ Una modifica al profilo vale per i documenti generati in seguito, non per quelli già prodotti.
 
 ### Ricerche
-- ☐ Una ricerca è definita da tipo (Job role/Company), keywords, paese (elenco) e città (Free 1, Pro fino a 5) e, per i Pro, modalità di lavoro (Sprint 84).
-- ☐ Free: fino a 10 ricerche salvate e 1 attiva per tipo. Attivandone una seconda dello stesso tipo, la precedente si disattiva e quella dell'altro tipo resta attiva.
-- ☐ Pro: fino a 100 ricerche salvate e 50 città attive in totale: ogni città di una ricerca in uso, e del lavoro dei desideri attivo, conta come una ricerca attiva (Sprint 84).
-- ☐ Le ricerche di prima dello Sprint 84 risultano "paese + 1 città" e restano attive come prima.
+- ☐ Una ricerca è definita da tipo (Ruolo/Azienda), nome facoltativo, lista ordinata di ruoli o aziende, paese (elenco), città o (Pro) tutto il paese e, per i Pro, modalità di lavoro (Sprint 84, 87).
+- ☐ Sprint 87: Free 1 ricerca in tutto (1 ruolo o 5 aziende, 5 città); Pro 100 salvate, 5 attive (5 ruoli o 20 aziende, 10 città o tutto il paese); il lavoro dei desideri è in più. Oltre il massimale di attive compare l'avviso e nessuna ricerca si spegne da sola.
+- ☐ Sprint 87: la sezione Ricerche è la 4ª voce della barra; i vecchi indirizzi delle Impostazioni portano lì; "Nuova" è disattivato al massimo di ricerche salvate.
+- ☐ Sprint 87: dopo la migrazione le ricerche Pro simili sono unite e al massimo 5 restano attive; le Free sono tutte spente; job e filtri salvati restano collegati.
 - ☐ Una ricerca si disattiva e si riattiva senza perdere i suoi dati. Solo le ricerche attive producono job.
-- ☐ Al downgrade Pro→Free tutte le ricerche risultano disattivate. Con più di 10 ricerche salvate non se ne possono creare di nuove finché non si scende sotto 10.
+- ☐ Al downgrade Pro→Free tutte le ricerche risultano disattivate; una ricerca oltre i limiti Free non si attiva finché non rientra.
 
 ### Raccolta, fonte e scoring
-- ☐ Le offerte raccolte provengono da LinkedIn e sono state pubblicate nelle 24 ore precedenti.
-- ☐ Non esiste un tetto per piano o per notte né un cap di intake: tutte le offerte valide raccolte vengono valutate e mostrate.
+- ☐ Le offerte raccolte provengono da LinkedIn e sono state pubblicate nelle 24 ore precedenti (il lunedì nelle 72 ore precedenti); il sabato e la domenica nessuna raccolta, né manuale né automatica (Sprint 87).
+- ☐ Sprint 87: una richiesta alla fonte per ricerca attiva con il tetto di job della ricerca; doppioni (stesso titolo e azienda) e seniority molto lontana scartati; solo i primi 150 (Pro) / 30 (Free) al giorno più 30 del lavoro dei desideri vanno allo scoring e in lista, prima quelli delle ricerche per azienda.
+- ☐ Sprint 87: con punteggio sotto 6 corrispondenze e gap si preparano all'apertura del dettaglio, una volta sola, entro il limite giornaliero (Pro 30, Free 10); da 6 in su arrivano con il punteggio.
+- ☐ Sprint 87: il pop-up delle novità compare solo a chi era registrato prima del rilascio e non ricompare dopo "Non mostrare più".
+- ☐ Dallo Sprint 87 esiste un tetto giornaliero di job valutati e mostrati (Pro 150, Free 30, più 30 del lavoro dei desideri), dopo lo screening senza AI; prima (Sprint 46–86) nessun tetto.
 - ☐ Un'offerta senza titolo, azienda, località, descrizione o link non viene mostrata. Lo stesso vale per un'offerta con un campo troppo lungo. Un'offerta senza data di pubblicazione è ammessa.
 - ☐ Un'offerta già presente tra i job dell'utente non viene ricreata.
 - ☐ Ogni job valutato ha un punteggio da 1 a 10, una motivazione breve e match/gap, ciascuno con una motivazione.

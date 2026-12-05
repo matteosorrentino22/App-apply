@@ -27,130 +27,42 @@ class SavedSearchPlanLimitsApiTests(APITestCase):
             format="json",
         )
 
-    def test_free_user_cannot_exceed_ten_saved_searches(self):
+    # Sprint 87 (SPEC-DELTA A22): Free una sola ricerca in tutto; Pro al
+    # massimo 5 attive, conteggio per ricerca e non più per tipo (prima Free 10
+    # salvate e 1 attiva per tipo con spegnimento automatico, Pro 50 attive).
+    def test_free_user_has_a_single_saved_search(self):
         self.client.force_authenticate(self.free_user)
-        for i in range(10):
-            response = self._create(i)
-            self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-
-        response = self._create(10)
+        self.assertEqual(self._create().status_code, status.HTTP_201_CREATED)
+        response = self._create(1)
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertEqual(SavedSearch.objects.filter(user=self.free_user).count(), 10)
+        self.assertEqual(SavedSearch.objects.filter(user=self.free_user).count(), 1)
 
-    def test_activating_a_search_on_free_plan_deactivates_the_previous_one(self):
+    def test_free_second_active_search_is_refused_not_switched(self):
+        first = SavedSearch.objects.create(user=self.free_user, keywords="PM", city="Roma", country="Italia", is_active=True)
+        second = SavedSearch.objects.create(
+            user=self.free_user, keywords="Acme", search_type=SavedSearch.SearchType.COMPANY, city="Roma", country="Italia"
+        )
         self.client.force_authenticate(self.free_user)
-        search_a = SavedSearch.objects.create(
-            user=self.free_user, keywords="PM", city="Roma", country="Italia", is_active=True
-        )
-        search_b = SavedSearch.objects.create(
-            user=self.free_user, keywords="PM", city="Milano", country="Italia"
-        )
+        response = self.client.post(f"/api/searches/{second.pk}/activate/")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        first.refresh_from_db()
+        self.assertTrue(first.is_active)
 
-        response = self.client.post(f"/api/searches/{search_b.pk}/activate/")
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertIn("deactivated_previous", response.data)
-        self.assertEqual(response.data["deactivated_previous"]["id"], search_a.pk)
-
-        search_a.refresh_from_db()
-        search_b.refresh_from_db()
-        self.assertFalse(search_a.is_active)
-        self.assertTrue(search_b.is_active)
-
-    def test_free_user_can_have_one_active_job_role_and_one_active_company_search(self):
-        job_role = SavedSearch.objects.create(
-            user=self.free_user, keywords="PM", city="Roma", country="Italia"
-        )
-        company = SavedSearch.objects.create(
-            user=self.free_user,
-            search_type=SavedSearch.SearchType.COMPANY,
-            keywords="UBS",
-            city="Roma",
-            country="Italia",
-        )
-
-        services.activate_search(job_role)
-        deactivated = services.activate_search(company)
-
-        self.assertIsNone(deactivated)
-        job_role.refresh_from_db()
-        company.refresh_from_db()
-        self.assertTrue(job_role.is_active)
-        self.assertTrue(company.is_active)
-
-    def test_activating_a_second_company_search_on_free_plan_deactivates_the_first_one_only(self):
-        job_role = SavedSearch.objects.create(
-            user=self.free_user, keywords="PM", city="Roma", country="Italia", is_active=True
-        )
-        company_a = SavedSearch.objects.create(
-            user=self.free_user,
-            search_type=SavedSearch.SearchType.COMPANY,
-            keywords="UBS",
-            city="Roma",
-            country="Italia",
-            is_active=True,
-        )
-        company_b = SavedSearch.objects.create(
-            user=self.free_user,
-            search_type=SavedSearch.SearchType.COMPANY,
-            keywords="Deloitte",
-            city="Roma",
-            country="Italia",
-        )
-
-        deactivated = services.activate_search(company_b)
-
-        self.assertEqual(deactivated, company_a)
-        job_role.refresh_from_db()
-        company_a.refresh_from_db()
-        company_b.refresh_from_db()
-        self.assertTrue(job_role.is_active)
-        self.assertFalse(company_a.is_active)
-        self.assertTrue(company_b.is_active)
-
-    def test_pro_user_active_limit_is_shared_across_both_search_types(self):
-        job_role_searches = [
-            SavedSearch.objects.create(
-                user=self.pro_user, keywords="PM", city="Roma", country="Italia"
-            )
-            for _ in range(25)
-        ]
-        company_searches = [
-            SavedSearch.objects.create(
-                user=self.pro_user,
-                search_type=SavedSearch.SearchType.COMPANY,
-                keywords="UBS",
-                city="Roma",
-                country="Italia",
-            )
-            for _ in range(26)
-        ]
-        for search in job_role_searches + company_searches[:25]:
-            self.assertIsNone(services.activate_search(search))
-
-        with self.assertRaises(services.PlanLimitExceeded):
-            services.activate_search(company_searches[25])
-
-        self.assertEqual(
-            SavedSearch.objects.filter(user=self.pro_user, is_active=True).count(), 50
-        )
-
-    def test_pro_user_can_activate_up_to_fifty_searches(self):
+    def test_pro_user_can_activate_up_to_five_searches_of_any_type(self):
+        self.client.force_authenticate(self.pro_user)
         searches = [
             SavedSearch.objects.create(
-                user=self.pro_user, keywords="PM", city="Roma", country="Italia"
+                user=self.pro_user, keywords=f"S{i}", city="Roma", country="Italia",
+                search_type=SavedSearch.SearchType.COMPANY if i % 2 else SavedSearch.SearchType.JOB_ROLE,
             )
-            for i in range(51)
+            for i in range(6)
         ]
-        for search in searches[:50]:
-            deactivated = services.activate_search(search)
-            self.assertIsNone(deactivated)
-
-        with self.assertRaises(services.PlanLimitExceeded):
-            services.activate_search(searches[50])
-
-        self.assertEqual(
-            SavedSearch.objects.filter(user=self.pro_user, is_active=True).count(), 50
-        )
+        for search in searches[:5]:
+            self.assertEqual(self.client.post(f"/api/searches/{search.pk}/activate/").status_code, 200)
+        response = self.client.post(f"/api/searches/{searches[5].pk}/activate/")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("5", response.data["detail"])
+        self.assertEqual(SavedSearch.objects.filter(user=self.pro_user, is_active=True).count(), 5)
 
     def test_downgrade_from_pro_to_free_deactivates_all_searches(self):
         for i in range(15):
@@ -173,6 +85,7 @@ class SavedSearchPlanLimitsApiTests(APITestCase):
         )
 
         self.client.force_authenticate(self.pro_user)
+        # Con 15 ricerche salvate (oltre la sola ricerca del Free) non se ne creano altre.
         response = self._create(99)
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(SavedSearch.objects.filter(user=self.pro_user).count(), 15)

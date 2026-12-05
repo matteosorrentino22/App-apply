@@ -1,5 +1,6 @@
 import { Check, ChevronDown, ChevronUp, Minus } from 'lucide-react'
 import { useId, useState } from 'react'
+import { Spinner } from '@/components/ui/spinner'
 import { useLanguage } from '../../i18n/LanguageContext'
 import { CounterToggle } from '@/components/ui/counter-toggle'
 import { ExpandableText } from '@/components/ui/expandable-text'
@@ -34,13 +35,16 @@ function ItemList({ id, items, tone }) {
   )
 }
 
-export function ScoreSection({ job }) {
+// Sprint 87 (A25): `detailsState` = "loading" mentre si preparano
+// corrispondenze e gap di un job sotto 6, "limit"/"error" se non si possono
+// preparare ora (`detailsMessage` = testo del server).
+export function ScoreSection({ job, detailsState = 'idle', detailsMessage = '' }) {
   const { t } = useLanguage()
   const [open, setOpen] = useState(null)
   const listId = useId()
   const matches = job.score_match || []
   const gaps = job.score_gaps || []
-  if (!job.score_reasoning && matches.length === 0 && gaps.length === 0) return null
+  if (!job.score_reasoning && matches.length === 0 && gaps.length === 0 && detailsState === 'idle') return null
 
   const toggle = (key) => setOpen((current) => (current === key ? null : key))
   return (
@@ -49,6 +53,20 @@ export function ScoreSection({ job }) {
         {t('jobs.whyThisScore')}
       </h2>
       {job.score_reasoning ? <ExpandableText text={job.score_reasoning} className="text-base leading-normal text-foreground" /> : null}
+      {detailsState === 'loading' ? (
+        <div className="flex items-start gap-3 rounded-field bg-tint px-3.5 py-3" role="status" data-testid="score-details-loading">
+          <Spinner size={18} />
+          <div className="min-w-0">
+            <p className="text-[15px] font-semibold text-foreground">{t('jobs.detailsPreparing')}</p>
+            <p className="text-[13px] leading-snug text-muted-foreground">{t('jobs.detailsPreparingHint')}</p>
+          </div>
+        </div>
+      ) : null}
+      {detailsState === 'limit' || detailsState === 'error' ? (
+        <p className="text-[13px] leading-snug text-muted-foreground" data-testid="score-details-unavailable">
+          {detailsMessage || t('jobs.detailsUnavailable')}
+        </p>
+      ) : null}
       {matches.length > 0 || gaps.length > 0 ? (
         <div className="flex flex-wrap gap-2.5">
           {matches.length > 0 ? (

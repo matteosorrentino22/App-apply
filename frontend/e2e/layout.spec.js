@@ -58,7 +58,7 @@ for name in ["Negoziazione", "Gestione di team internazionali e distribuiti", "A
 Certification.objects.create(profile=p, name="Project Management Professional (PMP) — Project Management Institute")
 Language.objects.create(profile=p, language="en", level="fluent")
 Language.objects.create(profile=p, language="de", level="intermediate")
-SavedSearch.objects.create(user=u, search_type="job_role", keywords="Responsabile sviluppo commerciale internazionale", cities=["Castelnuovo di Garfagnana", "Reggio nell'Emilia", "Montecatini Terme"], country="Italy", work_mode="hybrid", is_active=True)
+SavedSearch.objects.create(user=u, search_type="job_role", items=["Responsabile sviluppo commerciale internazionale", "Direttore commerciale per l'Europa meridionale", "Business Development Manager", "Key Account Manager Senior", "Responsabile vendite estero"], cities=["Castelnuovo di Garfagnana", "Reggio nell'Emilia", "Montecatini Terme"], country="Italy", work_mode="hybrid", is_active=True)
 JobWish.objects.create(user=u, description="Responsabile commerciale internazionale " * 20, country="Italy", cities=["Castelnuovo di Garfagnana", "Reggio nell'Emilia"], is_active=True, keywords=["Keyword"])
 Job.objects.filter(user=u, external_id="e2e-1").update(work_mode="hybrid", is_wish_match=True)
 job = Job.objects.create(user=u, external_id="layout-long", title="Responsabile Senior dello Sviluppo Commerciale Internazionale per l'Europa", company="Società Internazionale di Consulenza Strategica S.p.A.", location="Castelnuovo di Garfagnana, Toscana", description="Descrizione " * 200, score=7, score_match=[{"label": "Esperienza pluriennale nella gestione di clienti internazionali", "reason": "Quindici anni"}], score_gaps=[{"label": "Conoscenza approfondita del mercato asiatico e della lingua cinese", "reason": "Non presente"}], score_reasoning="Buona corrispondenza complessiva. " * 10, status="cv_generated", origin="collected", work_mode="on_site", is_wish_match=True)
@@ -192,10 +192,10 @@ test('impaginazione: Impostazioni e sottopagine', async ({ page, request }, test
   await eachWidth(page, testInfo, async (all) => {
     for (const [name, url] of [
       ['settings', '/settings'],
-      ['searches', '/settings/searches'],
+      ['searches', '/searches'],
       ['limits', '/settings/limits'],
       ['privacy-settings', '/settings/privacy'],
-      ['wish', '/settings/wish'],
+      ['wish', '/searches/wish'],
       ['text-size', '/settings/text-size'],
     ]) {
       await page.goto(url)
@@ -203,8 +203,8 @@ test('impaginazione: Impostazioni e sottopagine', async ({ page, request }, test
       await page.waitForTimeout(500)
       await check(page, testInfo, name, all)
     }
-    await page.goto('/settings/searches')
-    await page.getByRole('button', { name: 'Nuova ricerca' }).click()
+    await page.goto('/searches')
+    await page.getByTestId('new-search').click()
     await expect(page.getByRole('dialog')).toBeVisible({ timeout: 20000 })
     await check(page, testInfo, 'new-search', all)
     await page.keyboard.press('Escape')
@@ -255,8 +255,8 @@ test('impaginazione: dimensione del testo Grande', async ({ page, request }, tes
     await check(page, testInfo, 'large-detail', all)
     for (const [name, url] of [
       ['large-settings', '/settings'],
-      ['large-searches', '/settings/searches'],
-      ['large-wish', '/settings/wish'],
+      ['large-searches', '/searches'],
+      ['large-wish', '/searches/wish'],
       ['large-text-size', '/settings/text-size'],
       ['large-profile', '/profile'],
     ]) {
@@ -265,8 +265,8 @@ test('impaginazione: dimensione del testo Grande', async ({ page, request }, tes
       await page.waitForTimeout(500)
       await check(page, testInfo, name, all)
     }
-    await page.goto('/settings/searches')
-    await page.getByRole('button', { name: 'Nuova ricerca' }).click()
+    await page.goto('/searches')
+    await page.getByTestId('new-search').click()
     await expect(page.getByRole('dialog')).toBeVisible({ timeout: 20000 })
     await check(page, testInfo, 'large-new-search', all)
     await page.keyboard.press('Escape')

@@ -84,13 +84,8 @@ def save_wish(user, description, country, cities, is_active):
     if description_changed and changes_left_today(wish) == 0:
         raise WishError(_("Hai raggiunto il limite di modifiche della descrizione per oggi."))
 
-    if is_active:
-        normal = services.active_city_count(user) - (len(wish.cities) if wish and wish.is_active else 0)
-        if normal + len(cities) > services.max_active_cities(user):
-            raise services.PlanLimitExceeded(
-                _("Hai raggiunto il numero massimo di città attive per il tuo piano (%(max)s).")
-                % {"max": services.max_active_cities(user)}
-            )
+    # Sprint 87 (A22): il lavoro dei desideri è in più alle ricerche attive,
+    # nessun controllo sulle città attive.
 
     # Chiamata AI fuori dalla transazione: se fallisce non cambia nulla.
     keywords = derive_wish_keywords(description) if description_changed else wish.keywords

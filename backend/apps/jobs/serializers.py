@@ -143,6 +143,7 @@ class JobSerializer(serializers.ModelSerializer):
             "contract_type",
             "work_mode",
             "is_wish_match",
+            "score_details_pending",
             "matched_search",
             "applicants_count",
             "applicants_bucket",

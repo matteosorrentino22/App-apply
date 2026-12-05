@@ -17,6 +17,7 @@ function SegmentedControl({ name, value, onChange, options, label, disabled = fa
             className={cn(
               'flex min-h-10 cursor-pointer items-center justify-center rounded-[10px] px-2 text-center text-sm leading-tight transition-colors has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/30',
               checked ? 'bg-card font-bold text-foreground shadow-card' : 'font-semibold text-muted-foreground',
+              option.disabled && 'cursor-not-allowed opacity-50',
             )}
           >
             <input
@@ -24,7 +25,7 @@ function SegmentedControl({ name, value, onChange, options, label, disabled = fa
               name={name}
               value={option.value}
               checked={checked}
-              disabled={disabled}
+              disabled={disabled || option.disabled}
               onChange={() => onChange(option.value)}
               className="sr-only"
             />
