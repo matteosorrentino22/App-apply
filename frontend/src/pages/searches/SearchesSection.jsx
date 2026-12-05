@@ -317,7 +317,7 @@ function FreeUpsell({ limits }) {
       .replace('{roles}', limits?.pro_max_role_items ?? 5)
       .replace('{companies}', limits?.pro_max_company_items ?? 20)
       .replace('{cities}', limits?.pro_max_cities_per_search ?? 10),
-    t('searches.upsell3').replace('{max}', limits?.pro_daily_scored ?? 150).replace('{free}', limits?.daily_scored ?? 30),
+    t('searches.upsell3'),
     t('searches.upsell4'),
   ]
   return (
@@ -431,11 +431,6 @@ export default function SearchesSection() {
           {t('searches.new')}
         </Button>
       </div>
-      <Banner variant="info" icon={Info}>
-        <span data-testid="daily-cap-hint">
-          {t(isPro ? 'searches.dailyCapPro' : 'searches.dailyCapFree').replace('{max}', limits?.daily_scored ?? '…')}
-        </span>
-      </Banner>
 
       {isPro ? (
         <SettingsGroup>

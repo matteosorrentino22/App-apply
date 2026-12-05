@@ -55,7 +55,8 @@ MAX_ITEMS_PER_CALL = 150
 # - `country_wide_locations()`: località per "tutto il paese".
 LOCATIONS_FIELD = "locations"
 ITEMS_STRATEGY = "single_call"
-WINDOW_TO_PUBLISHED_AT = {24: "r86400"}
+# Sprint 88 (A28): 7 giorni per la prima raccolta di chi si registra nel weekend.
+WINDOW_TO_PUBLISHED_AT = {24: "r86400", 168: "r604800"}
 
 
 def country_wide_locations(country):

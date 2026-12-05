@@ -14,7 +14,7 @@ from apps.cv.referral_message_manual_generation import REFERRAL_MESSAGE_PLAN_LIM
 from apps.jobs.import_service import IMPORT_DAILY_LIMIT
 from apps.jobs.manual_job_service import MANUAL_JOB_DAILY_LIMIT
 from apps.jobs.models import DailyQuota
-from apps.jobs.tasks import COLLECTION_DAILY_LIMIT, is_weekend_for
+from apps.jobs.tasks import COLLECTION_DAILY_LIMIT, first_collection_running, is_weekend_for
 from apps.profiles.views import CV_IMPORT_DAILY_LIMIT
 
 
@@ -75,13 +75,9 @@ def usage_for_user(user):
     actions["collection"]["done_at"] = done_at.isoformat() if done_at else None
     # Sprint 87 (A26): nel weekend (fuso dell'utente) niente raccolte.
     actions["collection"]["weekend"] = is_weekend_for(user)
-    last = (
-        DailyQuota.objects.filter(user=user, collection_done_at__isnull=False)
-        .order_by("-collection_done_at")
-        .values_list("collection_done_at", flat=True)
-        .first()
-    )
-    actions["collection"]["last_done_at"] = last.isoformat() if last else None
+    # Sprint 88 (A28): prima raccolta di chi si registra nel weekend, in corso.
+    fresh = type(user).objects.only("first_collection_at", "collection_in_progress", "collection_started_at").get(pk=user.pk)
+    actions["collection"]["first_running"] = first_collection_running(fresh)
     # I massimali ripartono alla mezzanotte Europe/Rome (TIME_ZONE), non
     # nel fuso dell'utente (§7 tecniche).
     resets_at = timezone.make_aware(datetime.combine(now.date() + timedelta(days=1), time.min))

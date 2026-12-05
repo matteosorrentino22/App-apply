@@ -81,14 +81,14 @@ def _release_collection_lock(user):
     User.objects.filter(pk=user.pk).update(collection_in_progress=False, collection_started_at=None)
 
 
-def _run_collection_cycle(user):
+def _run_collection_cycle(user, window_hours=None, label=""):
     """Raccolta → scoring dei job nuovi → nuovo tentativo sui job rimasti
     senza punteggio (Sprint 68), con un RunLog `collection` per l'utente che
     riporta scarti ed esito per gruppo. Nessuna generazione automatica di CV.
     Solleva `CollectionFailed` se tutte le chiamate di gruppo falliscono."""
     started_at = timezone.now()
 
-    result = collect_jobs_for_user(user, window_hours=collection_window_hours(user))
+    result = collect_jobs_for_user(user, window_hours=window_hours or collection_window_hours(user))
     created_ids = {job.pk for job in result.created}
     retry = list(unscored_jobs_to_retry(user).exclude(pk__in=created_ids))
     usage = []
@@ -100,7 +100,7 @@ def _run_collection_cycle(user):
     groups_failed = len(result.failed_groups)
 
     lines = [
-        f"raccolti={collected} scorati={scored} scartati_scoring={collected - scored} "
+        f"{label}raccolti={collected} scorati={scored} scartati_scoring={collected - scored} "
         f"ritentati={len(retry)} ritentati_scorati={retried_scored} "
         f"scartati_campi_mancanti={result.discarded_missing} "
         f"scartati_troppo_lunghi={result.discarded_too_long} "
@@ -230,7 +230,7 @@ def run_manual_collection_for_user(user):
     `apps.cv.manual_generation`."""
     if is_weekend_for(user):
         raise CollectionWeekendPause(
-            _("Nel fine settimana non si raccoglie: si cercano solo annunci delle ultime 24 ore. Raccogli dal lunedì al venerdì, meglio la sera.")
+            _("Nel weekend non vengono raccolti job, lavora su quelli raccolti nell'ultima settimana. Consiglio: raccogli la sera, quando gli annunci del giorno sono già online.")
         )
     with transaction.atomic():
         locked_user = User.objects.select_for_update().get(pk=user.pk)
@@ -300,6 +300,68 @@ def run_automatic_collection_for_user(user):
         except Exception:
             logger.exception("notifica di fine raccolta non inviata per l'utente %s", user.pk)
     return summary
+
+
+# Sprint 88 (SPEC-DELTA A28): prima raccolta di chi completa l'onboarding di
+# sabato o domenica (fuso dell'utente), con almeno una ricerca attiva e mai
+# una raccolta prima: parte da sola in background, prende gli annunci degli
+# ultimi 7 giorni con gli stessi tetti e lo stesso screening. Una sola volta
+# per utente (`User.first_collection_at`). Supera il blocco del weekend solo
+# per questo caso.
+FIRST_COLLECTION_WINDOW_HOURS = 24 * 7
+
+
+def start_first_collection(user):
+    """Chiamato a fine onboarding. Restituisce il motivo per cui non parte, o
+    None se la raccolta è stata messa in coda. La guardia della raccolta si
+    accende subito: la lista mostra "in corso" finché il task non finisce."""
+    if not is_weekend_for(user):
+        return "weekday"
+    with transaction.atomic():
+        locked_user = User.objects.select_for_update().get(pk=user.pk)
+        if locked_user.first_collection_at is not None:
+            return "already_done"
+        if DailyQuota.objects.filter(user=user, collection_count__gt=0).exists():
+            return "already_collected"
+        if not get_active_searches(user).exists():
+            return "no_searches"
+        if _collection_lock_is_active(locked_user):
+            return "in_progress"
+        quota = _reserve_collection_quota(user)
+        locked_user.first_collection_at = timezone.now()
+        locked_user.save(update_fields=["first_collection_at"])
+        _set_collection_lock(locked_user)
+    run_first_collection.delay(user.pk, quota.pk)
+    return None
+
+
+def run_first_collection_for_user(user, quota_pk):
+    """Esegue la prima raccolta (la guardia è già accesa da
+    `start_first_collection`): finestra di 7 giorni, RunLog "prima raccolta:".
+    Se fallisce del tutto la quota torna; non si ritenta."""
+    started_at = timezone.now()
+    try:
+        summary = _run_collection_cycle(user, window_hours=FIRST_COLLECTION_WINDOW_HOURS, label="prima raccolta: ")
+    except (Exception, SystemExit) as exc:
+        _refund_collection_quota(quota_pk)
+        _log(user, RunLog.Status.FAILURE, f"prima raccolta: {exc}", started_at)
+        return {"failed": True}
+    finally:
+        _release_collection_lock(user)
+    return summary
+
+
+@shared_task
+def run_first_collection(user_id, quota_pk):
+    user = User.objects.filter(pk=user_id, is_active=True).first()
+    if user is None:
+        return {"skipped": "not_found"}
+    return run_first_collection_for_user(user, quota_pk)
+
+
+def first_collection_running(user):
+    """La prima raccolta è in coda o in corso (guardia accesa e non stantia)."""
+    return user.first_collection_at is not None and _collection_lock_is_active(user)
 
 
 @shared_task

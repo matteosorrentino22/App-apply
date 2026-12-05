@@ -556,11 +556,13 @@ msgstr ""
 
 #: apps/jobs/tasks.py
 msgid ""
-"Nel fine settimana non si raccoglie: si cercano solo annunci delle ultime 24 "
-"ore. Raccogli dal lunedì al venerdì, meglio la sera."
+"Nel weekend non vengono raccolti job, lavora su quelli raccolti nell'ultima "
+"settimana. Consiglio: raccogli la sera, quando gli annunci del giorno sono "
+"già online."
 msgstr ""
-"There is no collection at the weekend: we only look for listings from the "
-"last 24 hours. Collect Monday to Friday, preferably in the evening."
+"No jobs are collected at the weekend: work on the ones collected in the last "
+"week. Tip: collect in the evening, when the day's listings are already "
+"online."
 
 #: apps/jobs/tasks.py
 msgid "Raccolta già in corso per questo account."

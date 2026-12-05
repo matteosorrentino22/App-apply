@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Banner } from '@/components/ui/banner'
 import { EmptyState } from '@/components/ui/empty-state'
+import { Spinner } from '@/components/ui/spinner'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { FilterPill } from '@/components/ui/pill'
@@ -35,7 +36,6 @@ import StatsSummary from '@/components/StatsSummary'
 import { useCostConfirm } from '@/components/CostConfirmDialog'
 import { ActionCostHint } from '@/components/ActionCost'
 import { useUsage } from '@/lib/usage'
-import { lastCollectionText } from '../utils/collection'
 import { todayInputValue } from '../utils/date'
 import { JOB_LIST_SEARCH_STORAGE_KEY } from '../utils/jobListUrl'
 
@@ -59,11 +59,14 @@ function parseList(value, allowed) {
 // dati, filtri e azioni di prima; cambia la presentazione: card ridotta e
 // cliccabile, statistiche espandibili, filtri in un pannello, raccolta e
 // inserimento manuale in pannelli, conferma del costo in una finestra.
+const FIRST_COLLECTION_POLL_MS = 15000
+
 export default function JobListPage() {
-  const { t, lang } = useLanguage()
+  const { t } = useLanguage()
   const { user } = useAuth()
   const { usage, refresh: refreshUsage } = useUsage()
   const weekend = Boolean(usage?.actions?.collection?.weekend)
+  const firstRunning = Boolean(usage?.actions?.collection?.first_running)
   const { confirmCost, costDialog } = useCostConfirm()
   const { showToast } = useToast()
 
@@ -253,6 +256,21 @@ export default function JobListPage() {
     setStatsKey((key) => key + 1)
   }
 
+  // Sprint 88 (A28): mentre la prima raccolta è in corso si ricontrolla ogni
+  // 15 secondi (solo con la pagina visibile); alla fine lista e statistiche si
+  // ricaricano.
+  const wasFirstRunning = useRef(false)
+  useEffect(() => {
+    if (wasFirstRunning.current && !firstRunning) handleCollected()
+    wasFirstRunning.current = firstRunning
+    if (!firstRunning) return undefined
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') refreshUsage()
+    }, FIRST_COLLECTION_POLL_MS)
+    return () => clearInterval(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firstRunning])
+
   function openSavePresetDialog() {
     setFiltersOpen(false)
     setPresetName('')
@@ -402,15 +420,19 @@ export default function JobListPage() {
         <h1 className="text-[28px] leading-tight font-bold tracking-[-0.02em]">{t('list.title')}</h1>
         <CollectButton onClick={() => setCollectOpen(true)} disabled={weekend} />
       </header>
-      {/* Sprint 87 (A26, mockup `jobs-weekend`): nel weekend niente raccolte. */}
-      {weekend ? (
-        <Banner variant="note" title={t('home.weekendTitle')} data-testid="weekend-banner">
-          <span className="block">{t('home.weekendBody')}</span>
-          {usage.actions.collection.last_done_at ? (
-            <span className="mt-1 block font-semibold">
-              {t('home.weekendLast').replace('{when}', lastCollectionText(lang, usage.actions.collection.last_done_at, user?.timezone))}
-            </span>
-          ) : null}
+      {/* Sprint 88 (A28, mockup `jobs-prima-raccolta`): prima raccolta di chi
+          si registra nel weekend, in background. Sprint 87–88 (mockup
+          `jobs-weekend`): nel weekend un solo riquadro compatto. */}
+      {firstRunning ? (
+        <Banner variant="info" data-testid="first-collection-banner">
+          <span className="flex items-start gap-3">
+            <Spinner size={18} />
+            <span>{t('home.firstCollectionRunning')}</span>
+          </span>
+        </Banner>
+      ) : weekend ? (
+        <Banner variant="note" data-testid="weekend-banner">
+          {t('home.weekendBody')}
         </Banner>
       ) : null}
 
@@ -517,13 +539,13 @@ export default function JobListPage() {
       {!loading && !error && jobs.length === 0 && (
         <EmptyState
           icon={EmptyIcon}
-          description={filtered ? t('jobs.emptyFiltered') : t(`jobs.empty_${section}`)}
+          description={filtered ? t('jobs.emptyFiltered') : firstRunning && section === 'main' ? t('home.firstCollectionEmpty') : t(`jobs.empty_${section}`)}
           action={
             filtered && activeFilterCount > 0 ? (
               <Button variant="secondary" size="lg" onClick={resetFilters}>
                 {t('jobs.resetFilters')}
               </Button>
-            ) : section === 'main' && !filtered ? (
+            ) : section === 'main' && !filtered && !firstRunning && !weekend ? (
               <Button size="lg" onClick={() => setCollectOpen(true)}>
                 {t('home.collectButton')}
               </Button>

@@ -61,7 +61,7 @@
 | `notifications-ios` | `AccountPage.jsx` (push) | Istruzioni per iPhone/iPad (Home → notifiche) |
 | *(logout)* | `App.jsx` `Topbar` | **[decisione]** Logout in Impostazioni (finestra di conferma), non più nella barra |
 
-### Sprint 87 (implementato) e Sprint 88 (**da implementare**)
+### Sprint 87 e Sprint 88 (implementati)
 
 I mockup sono stati aggiornati il 2026-12-05 all'as-is dello Sprint 87 (ruoli e aziende a chip, testo del tetto) e alle modifiche dello Sprint 88.
 

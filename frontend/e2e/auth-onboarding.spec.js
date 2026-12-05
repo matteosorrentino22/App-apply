@@ -54,7 +54,11 @@ test('registrazione, onboarding manuale e arrivo alla lista senza errori console
   // Sprint 87: anche il Free ha più città (chip): Invio per aggiungerla.
   await page.getByRole('textbox', { name: 'Città', exact: true }).fill('Milan')
   await page.getByRole('textbox', { name: 'Città', exact: true }).press('Enter')
+  // Sprint 88 (A28): a fine onboarding l'app chiede la prima raccolta (nello
+  // stack di prova la pausa del weekend è spenta: il server risponde "weekday").
+  const firstCollection = page.waitForResponse((r) => r.url().includes('/api/jobs/first-collection/'))
   await page.getByRole('button', { name: 'Vai alla lista' }).click()
+  expect((await (await firstCollection).json()).started).toBe(false)
 
   await expect(page).toHaveURL(/\/list$/)
   await expect(page.getByRole('heading', { name: 'Jobs', level: 1 })).toBeVisible()

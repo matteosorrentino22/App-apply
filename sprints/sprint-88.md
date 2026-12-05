@@ -1,6 +1,6 @@
 # Sprint 88 — Weekend più compatto, niente tetto in vista, prima raccolta per chi si registra nel weekend
 
-> **Periodo:** 2026-12-05 · **Branch:** `sprint-88-weekend-prima-raccolta` (da `main` al commit b0e5c01, mai su `main`) · **Stato:** **progettato e approvato, da implementare**; merge e deploy non fatti.
+> **Periodo:** 2026-12-05 · **Branch:** `sprint-88-weekend-prima-raccolta` (da `main` al commit b0e5c01, mai su `main`) · **Stato:** **implementato** (vedi Verifica).
 
 ## Input
 Ritocchi chiesti dal committente dopo il rilascio dello Sprint 87:
@@ -32,3 +32,22 @@ Decisione: `Docs/design/SPEC-DELTA.md` **A28**. Mockup in `Docs/design/mockups/`
 2. **Costo della prima raccolta a 7 giorni:** il tetto limita i job, ma i risultati pagati alla fonte possono arrivare al tetto pieno; misurarlo nel RunLog.
 3. **Registrazione completata di venerdì sera vicino alla mezzanotte:** vale il giorno locale al momento del completamento.
 4. **Riquadro del weekend:** il testo dice "nell'ultima settimana", ma la lista mostra tutti i job dell'utente: valutare se va bene così o se serve un filtro.
+
+## Proposta approvata dal committente (2026-12-05)
+- **Avvio:** il server non sa quando finisce l'onboarding (lo sa l'app): a fine onboarding la PWA chiama `POST /api/jobs/first-collection/` senza attendere. Il server parte solo se è sabato o domenica nel fuso dell'utente, ha una ricerca attiva, non ha mai raccolto e non ha già avuto la prima raccolta (`User.first_collection_at`): così un utente esistente non ottiene una raccolta a 7 giorni. Se parte riserva la quota del giorno, segna `first_collection_at`, accende la guardia della raccolta e mette in coda un task Celery.
+- **Stato "in corso":** `usage.actions.collection.first_running` (guardia accesa, con la sua scadenza di 2 ore); la lista mostra il riquadro del mockup `jobs-prima-raccolta` e ricontrolla ogni 15 secondi a pagina visibile; alla fine ricarica lista e statistiche.
+
+## Implementazione
+- **Backend:** `User.first_collection_at` (`accounts/0014`); `tasks.start_first_collection`, `run_first_collection` (Celery), `run_first_collection_for_user` (finestra di 7 giorni, `r604800`, RunLog "prima raccolta:", quota restituita se fallisce, guardia sempre spenta), `first_collection_running`; `FirstCollectionView`; `first_running` nei consumi; tolto `last_done_at`; nuovo testo del weekend del server (tradotto).
+- **Frontend:** riquadro del weekend compatto (lista e pannello "Raccogli"); riquadro della prima raccolta con indicatore e stato vuoto "I job compariranno qui appena pronti."; onboarding che chiama la prima raccolta; sezione Ricerche senza riquadro del tetto giornaliero, "Più job a ogni raccolta" nell'invito; terzo punto del pop-up (stessa versione delle novità). Tolte le chiavi `weekendTitle`, `weekendLast`, `dailyCapPro`, `dailyCapFree`.
+
+## Punti da verificare in revisione — risposte
+1. Senza ricerca attiva nessuna raccolta (in onboarding la ricerca è obbligatoria; nessun messaggio aggiunto).
+2. Costo della prima raccolta: nel RunLog con il prefisso "prima raccolta:" (conteggi e token).
+3. Vale il giorno locale al momento della chiamata a fine onboarding.
+4. "Nell'ultima settimana": la lista mostra tutti i job dell'utente; nessun filtro aggiunto.
+
+## Verifica
+- Backend **550 test OK** (6 nuovi in `apps/jobs/test_sprint88.py`), `makemigrations --check` senza differenze, catalogo inglese senza voci `fuzzy`.
+- Frontend: build OK, `oxlint` 0 errori (9 warning, gli stessi), 694 chiavi presenti in it ed en.
+- E2e completa (Chromium più `layout.spec.js` su iPhone 13 e iPhone SE): **100 su 100**, con `web`, `worker` e `beat` di produzione fermi dalle 19:11:59 UTC fino al deploy (sabato, nessun task né raccolta in corso).

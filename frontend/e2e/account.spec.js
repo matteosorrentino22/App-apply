@@ -85,7 +85,8 @@ test('crea, attiva, disattiva ed elimina una ricerca salvata', async ({ page, re
   await login(page, email, password)
   await page.getByRole('link', { name: 'Ricerche' }).first().click()
   await expect(page).toHaveURL(/\/searches$/)
-  await expect(page.getByTestId('daily-cap-hint')).toContainText('al massimo 30 job')
+  // Sprint 88 (A28): nessun riquadro sul tetto giornaliero nella sezione.
+  await expect(page.getByTestId('daily-cap-hint')).toHaveCount(0)
 
   const sheet = await addSearchFromSheet(page, 'project manager', 'Milano', 'Italia')
   await expect(sheet).not.toBeVisible()
@@ -115,6 +116,7 @@ test('crea, attiva, disattiva ed elimina una ricerca salvata', async ({ page, re
   await expect(page.getByTestId('new-search')).toBeEnabled()
   // Free: blocchi Pro e invito.
   await expect(page.getByTestId('searches-upsell')).toContainText('5 ricerche attive invece di 1')
+  await expect(page.getByTestId('searches-upsell')).toContainText('Più job a ogni raccolta')
 })
 
 test('il vecchio indirizzo delle ricerche porta alla sezione Ricerche', async ({ page, request, baseURL }) => {
@@ -400,7 +402,7 @@ test('Pro: ricerca compatta con più ruoli, città, tutto il paese e modalità',
   await login(page, email, password)
   await page.goto('/searches')
   await expect(page.getByTestId('active-count')).toHaveText('0 di 5 attive')
-  await expect(page.getByTestId('daily-cap-hint')).toContainText('al massimo 150 job')
+  await expect(page.getByTestId('daily-cap-hint')).toHaveCount(0)
 
   await page.getByTestId('new-search').click()
   const sheet = page.getByRole('dialog', { name: 'Nuova ricerca' })

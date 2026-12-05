@@ -12,6 +12,7 @@ from .views import (
     CvDraftPreviewView,
     CvDraftView,
     FavoriteJobView,
+    FirstCollectionView,
     FinalizeCoverLetterDraftView,
     FinalizeCvDraftView,
     GenerateCoverLetterView,
@@ -35,6 +36,7 @@ from .views import (
 urlpatterns = [
     path("jobs/", JobListView.as_view(), name="job-list"),
     path("jobs/collect/", CollectJobsView.as_view(), name="job-collect"),
+    path("jobs/first-collection/", FirstCollectionView.as_view(), name="job-first-collection"),
     path("jobs/import/", ImportJobView.as_view(), name="job-import"),
     path("jobs/manual/", CreateManualJobView.as_view(), name="job-manual-create"),
     path("jobs/stats/", HomeStatsView.as_view(), name="job-stats"),

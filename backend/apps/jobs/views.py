@@ -109,6 +109,7 @@ from .tasks import (
     CollectionAlreadyInProgress,
     CollectionDailyLimitReached,
     CollectionWeekendPause,
+    start_first_collection,
     ManualCollectionFailed,
     run_manual_collection_for_user,
 )
@@ -630,6 +631,18 @@ class CollectJobsView(APIView):
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
         return Response(summary, status=status.HTTP_200_OK)
+
+
+class FirstCollectionView(APIView):
+    """Fine onboarding (Sprint 88, SPEC-DELTA A28): nel weekend, per chi non ha
+    mai raccolto e ha una ricerca attiva, mette in coda la prima raccolta
+    (annunci degli ultimi 7 giorni). Negli altri casi non fa nulla e dice
+    perché (`reason`: weekday, already_done, already_collected, no_searches,
+    in_progress)."""
+
+    def post(self, request):
+        reason = start_first_collection(request.user)
+        return Response({"started": reason is None, "reason": reason})
 
 
 class JobDetailView(APIView):

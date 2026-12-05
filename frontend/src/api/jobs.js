@@ -39,6 +39,11 @@ export function fetchJob(id) {
   return apiFetch(`/api/jobs/${id}/`)
 }
 
+// Sprint 88 (A28): fine onboarding, prima raccolta se nel weekend.
+export function startFirstCollection() {
+  return apiFetch('/api/jobs/first-collection/', { method: 'POST' })
+}
+
 // Sprint 87 (A25): corrispondenze e gap dei job sotto 6, all'apertura del dettaglio.
 export function prepareScoreDetails(id) {
   return apiFetch(`/api/jobs/${id}/score-details/`, { method: 'POST' })

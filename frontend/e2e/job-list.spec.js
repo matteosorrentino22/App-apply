@@ -740,20 +740,40 @@ test('filtro Modalità e chip "Lavoro dei desideri"; etichette su card e dettagl
 
 // --- Sprint 87 (SPEC-DELTA A25–A27) ---
 
-test('nel weekend "Raccogli" è disattivato con il messaggio e l’ultima raccolta', async ({ page, request, baseURL }) => {
+test('nel weekend "Raccogli" è disattivato con un solo riquadro compatto', async ({ page, request, baseURL }) => {
   // Il backend di prova raccoglie in qualunque giorno: il weekend si simula
-  // nella risposta dei consumi (campo `weekend`, A26).
+  // nella risposta dei consumi (campo `weekend`, A26; testo dello Sprint 88).
   await page.route('**/api/accounts/usage/', async (route) => {
     const response = await route.fetch()
     const json = await response.json()
     json.actions.collection.weekend = true
-    json.actions.collection.last_done_at = '2026-12-04T18:00:00Z'
     await route.fulfill({ response, json })
   })
   await loginAsSeededUser(page, request, baseURL)
-  await expect(page.getByTestId('weekend-banner')).toContainText('Nel weekend non si raccolgono job.')
-  await expect(page.getByTestId('weekend-banner')).toContainText('venerdì 4 dic')
+  await expect(page.getByTestId('weekend-banner')).toHaveText(
+    'Nel weekend non vengono raccolti job, lavora su quelli raccolti nell’ultima settimana. Consiglio: raccogli la sera, quando gli annunci del giorno sono già online.',
+  )
   await expect(page.getByRole('button', { name: 'Raccogli nuovi job' })).toBeDisabled()
+})
+
+// Sprint 88 (A28, mockup `jobs-prima-raccolta`): stato della prima raccolta di
+// chi si registra nel weekend, simulato nei consumi; alla fine la lista si ricarica.
+test('prima raccolta in corso: riquadro con l’attesa, poi la lista', async ({ page, request, baseURL }) => {
+  let running = true
+  await page.route('**/api/accounts/usage/', async (route) => {
+    const response = await route.fetch()
+    const json = await response.json()
+    json.actions.collection.first_running = running
+    await route.fulfill({ response, json })
+  })
+  await loginAsSeededUser(page, request, baseURL)
+  await expect(page.getByTestId('first-collection-banner')).toContainText('Stiamo raccogliendo i tuoi primi job, tra gli annunci degli ultimi 7 giorni.')
+  await expect(page.getByTestId('weekend-banner')).toHaveCount(0)
+  test.setTimeout(60000)
+  running = false
+  // Ricontrollo ogni 15 secondi.
+  await expect(page.getByTestId('first-collection-banner')).toHaveCount(0, { timeout: 25000 })
+  await expect(cardFor(page, 'Project Manager')).toBeVisible()
 })
 
 test('dettaglio sotto 6: corrispondenze e gap preparati all’apertura', async ({ page, request, baseURL }) => {

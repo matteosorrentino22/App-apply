@@ -199,9 +199,7 @@ export default function CollectJobsSheet({ open, onOpenChange, onCollected }) {
               </Banner>
               <div className="flex flex-col gap-2">
                 {weekend ? (
-                  <Banner variant="note" title={t('home.weekendTitle')}>
-                    {t('home.weekendBody')}
-                  </Banner>
+                  <Banner variant="note">{t('home.weekendBody')}</Banner>
                 ) : null}
                 <Button size="lg" onClick={handleCollect} disabled={collecting || doneToday || weekend}>
                   <RefreshCw className="h-5 w-5" aria-hidden="true" />

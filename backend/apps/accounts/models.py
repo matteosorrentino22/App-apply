@@ -84,6 +84,9 @@ class User(AbstractUser):
     # rilascio parte dalla versione in vigore (non vede le novità passate):
     # vedi `apps.accounts.news.NEWS_VERSION` e il default sotto.
     news_dismissed_version = models.PositiveSmallIntegerField(default=current_news_version)
+    # Sprint 88 (SPEC-DELTA A28): prima raccolta di chi completa l'onboarding
+    # nel weekend (annunci degli ultimi 7 giorni), una sola volta per utente.
+    first_collection_at = models.DateTimeField(null=True, blank=True)
 
     def save(self, *args, **kwargs):
         is_new = self._state.adding

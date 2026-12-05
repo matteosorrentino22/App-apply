@@ -5,6 +5,7 @@ import { useLanguage } from '../../i18n/LanguageContext'
 import { updateMe } from '../../api/auth'
 import { updateProfile, importCv, createSectionItem } from '../../api/profile'
 import { createSearch, activateSearch, fetchSearchLimits } from '../../api/searches'
+import { startFirstCollection } from '../../api/jobs'
 import { ApiError } from '../../api/client'
 import { formatApiErrorDetail } from '../../utils/apiErrors'
 import ListSectionEditor, { emptyRow } from '../../components/ListSectionEditor'
@@ -328,6 +329,9 @@ export default function OnboardingPage() {
     try {
       const created = await createSearch(search)
       await activateSearch(created.id)
+      // Sprint 88 (A28): nel weekend il server fa partire la prima raccolta
+      // (ultimi 7 giorni) in background; negli altri giorni non fa nulla.
+      startFirstCollection().catch(() => {})
       navigate('/list')
     } catch {
       setError(t('common.genericError'))
