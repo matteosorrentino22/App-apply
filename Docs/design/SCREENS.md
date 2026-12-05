@@ -61,6 +61,16 @@
 | `notifications-ios` | `AccountPage.jsx` (push) | Istruzioni per iPhone/iPad (Home → notifiche) |
 | *(logout)* | `App.jsx` `Topbar` | **[decisione]** Logout in Impostazioni (finestra di conferma), non più nella barra |
 
+### Sprint 87 (**da implementare**)
+
+| Mockup | Cosa mostra | Cosa cambia |
+|---|---|---|
+| `ricerche-sezione-pro`, `ricerche-sezione-free`, `ricerche-limite-5` | Nuova sezione Ricerche (4ª voce della barra) | Riquadro sul tetto giornaliero; raccolta automatica (Pro) e Lavoro dei desideri in cima; ricerche con elementi, località, tetto e interruttore; "n di 5 attive"; Free con invito al Pro e voci bloccate; avviso al superamento delle 5 attive |
+| `ricerca-ruolo-pro`, `ricerca-azienda-pro`, `ricerca-ruolo-free` | Pannello della ricerca | Nome facoltativo; lista numerata e riordinabile di ruoli o aziende (contatore n / max); riquadro sul tetto di job; paese; **Dove**: Città (chip, contatore) o Tutto il paese (Pro, bloccato per i Free); modalità (Pro) |
+| `jobs-weekend` | Jobs nel weekend | "Raccogli" disattivato; messaggio sul weekend e consiglio di raccogliere la sera |
+| `novita-popup` | Pop-up delle novità | Punti brevi, "Da fare", pulsante verso la sezione, "Non mostrare più" |
+| `detail-sotto-6` | Dettaglio con punteggio sotto 6 | Una riga di spiegazione; corrispondenze e gap preparati all'apertura con indicatore di attesa |
+
 ## 5. Accesso, onboarding, legale
 | Mockup | Codice | Cosa cambia |
 |---|---|---|
