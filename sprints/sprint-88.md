@@ -1,6 +1,6 @@
 # Sprint 88 — Weekend più compatto, niente tetto in vista, prima raccolta per chi si registra nel weekend
 
-> **Periodo:** 2026-12-05 · **Branch:** `sprint-88-weekend-prima-raccolta` (da `main` al commit b0e5c01, mai su `main`) · **Stato:** **implementato** (vedi Verifica).
+> **Periodo:** 2026-12-05 · **Branch:** `sprint-88-weekend-prima-raccolta` (da `main` al commit b0e5c01, mai su `main`) · **Stato:** **rilasciato in produzione il 2026-12-05** (sabato, con l'OK del committente); da provare dal telefono.
 
 ## Input
 Ritocchi chiesti dal committente dopo il rilascio dello Sprint 87:
@@ -51,3 +51,6 @@ Decisione: `Docs/design/SPEC-DELTA.md` **A28**. Mockup in `Docs/design/mockups/`
 - Backend **550 test OK** (6 nuovi in `apps/jobs/test_sprint88.py`), `makemigrations --check` senza differenze, catalogo inglese senza voci `fuzzy`.
 - Frontend: build OK, `oxlint` 0 errori (9 warning, gli stessi), 694 chiavi presenti in it ed en.
 - E2e completa (Chromium più `layout.spec.js` su iPhone 13 e iPhone SE): **100 su 100**, con `web`, `worker` e `beat` di produzione fermi dalle 19:11:59 UTC fino al deploy (sabato, nessun task né raccolta in corso).
+
+## Rilascio (2026-12-05, sabato)
+Backup del database con un comando una tantum (49 MB), tag `pre-sprint88` delle immagini, fast-forward di `main`, build di `web`, `worker`, `beat` e `frontend-build`, `up -d` alle 19:33:40 UTC (sito non raggiungibile dalle 19:11:59, circa 22 minuti). Migrazione `accounts/0014` applicata; home e API 200, nuovo frontend servito, tutti i container da `docker-compose.prod.yml`; ricerche invariate (Pro 24 con 17 attive, Free 9 spente); nessuna prima raccolta ancora avviata; oggi e domani weekend per tutti gli utenti e nessuna raccolta dopo il rilascio (le tre di stamattina erano fallite prima dello Sprint 87 con la vecchia chiave della fonte).
