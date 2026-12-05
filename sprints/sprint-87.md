@@ -1,6 +1,6 @@
 # Sprint 87 — Sezione Ricerche, ricerche compatte, tetti di job, weekend, novità
 
-> **Periodo:** 2026-12-05 · **Branch:** `sprint-87-ricerche-compatte` (da `main` al commit 0879c5d, mai su `main`) · **Copia di lavoro:** `/root/App-apply-dev` · **Stato:** **implementato**; test backend ed e2e verdi (vedi Verifica); **da fare prima del rilascio:** credito della fonte, nuova chiave nel `.env` del VPS e chiamata di prova (Parte 3); merge e deploy non fatti.
+> **Periodo:** 2026-12-05 · **Branch:** `sprint-87-ricerche-compatte` (da `main` al commit 0879c5d, mai su `main`) · **Copia di lavoro:** `/root/App-apply-dev` · **Stato:** **rilasciato in produzione il 2026-12-05** (sabato, con l'OK del committente); da provare dal telefono.
 
 ## Input
 Il committente vuole (1) separare le ricerche dalle Impostazioni in una sezione propria e (2) ridurre i costi: le raccolte sono ferme dal 04/12 per il credito della fonte esaurito, e con i limiti attuali (Pro 50 città attive, 150 job per chiamata) un Pro al massimo costerebbe circa 15 $/mese di fonte e circa 160 $/mese di scoring AI, contro un abbonamento Pro previsto di circa 19,90 €. Obiettivo: circa **10 € al mese** per un Pro che usa tutto. L'automazione delle candidature è un tema successivo, fuori da questo sprint.
@@ -151,3 +151,15 @@ Fatta con un comando una tantum (`docker compose run --rm --no-deps`, chiave dal
 - Pop-up delle novità al primo accesso, "Non mostrare più".
 - Sabato o domenica: "Raccogli" disattivato con il messaggio.
 - Dettaglio di un job sotto 6: "Stiamo preparando corrispondenze e gap…".
+
+## Rilascio (2026-12-05, sabato)
+Procedura di `DEPLOY.md` §4.12:
+- `web`, `worker` e `beat` già fermi dalle 17:52:19 UTC per la suite e2e (99 su 99); backup del database con un comando una tantum (dump del giorno nel volume dei backup, 49 MB);
+- nel `.env` del VPS `BEDROCK_SCORING_MODEL=eu.anthropic.claude-haiku-5-5` (cambiata solo quella riga; la chiave della fonte l'aveva già messa il committente);
+- tag `pre-sprint87` delle immagini, fast-forward di `main` (c75db14), build di `web`, `worker`, `beat` e `frontend-build`, `up -d` alle 18:14:30 UTC. Sito non raggiungibile per circa 22 minuti.
+
+Verifiche dopo il rilascio:
+- home e API 200, nuovo frontend servito, tutti i container da `docker-compose.prod.yml`;
+- migrazioni `accounts/0013`, `jobs/0025`, `searches/0005`, `0006`, `0007` applicate;
+- ricerche migrate con gli **stessi conteggi della prova sulla copia**: Pro 24 ricerche (17 attive; attive per utente 0, 0, 1, 2, 2, 3, 4, 5), Free 9 (0 attive), 2 ricerche nascoste del desiderio, nessun job orfano; il pop-up delle novità comparirà a tutti i 14 utenti;
+- `BEDROCK_SCORING_MODEL` = Haiku 5.5, pausa del weekend attiva: oggi e domani è weekend per tutti gli utenti (fusi Europe/Rome ed Europe/Madrid), nessuna raccolta dopo il deploy; i container usano la chiave della fonte del `.env` e la fonte la accetta (0,28 $ usati su 5 $ nel mese: il piano della fonte resta da 5 $ al mese).
