@@ -44,7 +44,9 @@ Sui job raccolti negli ultimi 30 giorni: quanti sono Easy Apply di LinkedIn e qu
 ## Parte 4 — Invio manuale (A33)
 - Finché non c'è l'agente, **tutte** le candidature si inviano così (mockup `candidatura-a-mano-pacchetto`, `candidatura-a-mano-conferma`): pacchetto pronto (CV e cover letter da scaricare, risposte con pulsante Copia, dati del profilo), pulsante "Apri il modulo" sul link migliore disponibile; al ritorno nell'app "Hai inviato la candidatura?" → Inviata e job in "Candidatura fatta".
 
-## Parte 5 — Link al sito dell'azienda (A34a)
+## Parte 5 — Link al sito dell'azienda (A34a) — **tolta dallo sprint**
+*Decisione del committente (2026-12-06), dopo la misura: la fonte non restituisce il link al sito dell'azienda, quindi "Vai all'annuncio" resta com'è (link LinkedIn). Il testo sotto resta come storico della richiesta.*
+
 - Salvare sia il link LinkedIn sia quello del sito dell'azienda. "Vai all'annuncio" porta al **sito dell'azienda** quando c'è (etichetta "Sito azienda"), altrimenti a LinkedIn ("Candidati su LinkedIn"). Correggere la lettura dei campi della fonte in base alla Parte 0.
 
 ## Indicazioni per chi implementa (non vincolanti)
