@@ -266,4 +266,6 @@ def generate_cv_content(profile, job, cv_language_mode, extra_instructions=""):
         schema=CONTENT_JSON_SCHEMA,
         max_tokens=4000,
         effort="medium",
+        name="cv_generation",
+        user_id=job.user_id,
     )

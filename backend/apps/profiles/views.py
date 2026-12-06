@@ -171,7 +171,7 @@ class CVImportView(PostOnlyScopeMixin, APIView):
                 status=status.HTTP_409_CONFLICT,
             )
         try:
-            structured_profile = cv_import.structure_with_claude(raw_text)
+            structured_profile = cv_import.structure_with_claude(raw_text, request.user.id)
         except Exception:
             logger.exception("Import CV: strutturazione AI fallita")
             DailyQuota.objects.filter(pk=quota.pk).update(cv_import_count=F("cv_import_count") - 1)

@@ -371,6 +371,8 @@ def send_chat_message(job, user_message, focus_bullets=None):
             schema=CHAT_SCHEMA,
             max_tokens=2000,
             effort="medium",
+            name="cv_chat",
+            user_id=user.id,
         )
     except Exception as exc:
         _refund_credit(user)

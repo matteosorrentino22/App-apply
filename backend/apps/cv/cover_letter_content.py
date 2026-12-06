@@ -121,4 +121,6 @@ def generate_cover_letter_content(profile, job, cv_language_mode, instructions="
         schema=COVER_LETTER_JSON_SCHEMA,
         max_tokens=2000,
         effort="medium",
+        name="cover_letter",
+        user_id=job.user_id,
     )

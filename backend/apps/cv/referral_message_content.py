@@ -93,4 +93,6 @@ def generate_referral_message_content(
         schema=REFERRAL_MESSAGE_JSON_SCHEMA,
         max_tokens=1500,
         effort="medium",
+        name="referral_message",
+        user_id=job.user_id,
     )

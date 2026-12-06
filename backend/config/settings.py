@@ -373,6 +373,14 @@ BEDROCK_CV_GENERATION_MODEL = os.environ.get(
     "BEDROCK_CV_GENERATION_MODEL", "eu.anthropic.claude-opus-5"
 )
 
+# Observability delle chiamate AI su Langfuse (Sprint 89): ogni chiamata di
+# `apps.common.ai` diventa una generation con prompt, risposta, token, costo
+# e latenza. Spento senza chiavi e sempre nei test. LANGFUSE_BASE_URL è letto
+# direttamente dall'SDK (default cloud UE).
+LANGFUSE_ENABLED = bool(
+    os.environ.get("LANGFUSE_PUBLIC_KEY") and os.environ.get("LANGFUSE_SECRET_KEY")
+) and not TESTING
+
 # Fonte offerte Apify/LinkedIn (02-specifiche-tecniche-v3.md §5.3): token in
 # configurazione sicura, mai cablato nell'URL come nel prototipo.
 APIFY_API_TOKEN = os.environ.get("APIFY_API_TOKEN", "")

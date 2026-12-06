@@ -38,13 +38,15 @@ class WishError(Exception):
     pass
 
 
-def derive_wish_keywords(description):
+def derive_wish_keywords(description, user_id=None):
     result = call_claude_structured(
         model=settings.BEDROCK_SCORING_MODEL,
         system=WISH_KEYWORDS_PROMPT,
         user_content=f"DESCRIZIONE DEL LAVORO DESIDERATO:\n{description}",
         schema=WISH_KEYWORDS_SCHEMA,
         max_tokens=300,
+        name="wish_keywords",
+        user_id=user_id,
     )
     keywords = []
     for keyword in result.get("keywords") or []:
@@ -88,7 +90,7 @@ def save_wish(user, description, country, cities, is_active):
     # nessun controllo sulle città attive.
 
     # Chiamata AI fuori dalla transazione: se fallisce non cambia nulla.
-    keywords = derive_wish_keywords(description) if description_changed else wish.keywords
+    keywords = derive_wish_keywords(description, user.id) if description_changed else wish.keywords
     if not keywords:
         raise WishError(_("Non siamo riusciti a ricavare la ricerca dalla descrizione: riprova riformulandola."))
 

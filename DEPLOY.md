@@ -59,6 +59,7 @@ Copiare `.env.example` in `.env` alla radice del repo sul VPS e compilare. `.env
 | Database | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST=db`, `POSTGRES_PORT=5432` | |
 | Celery | `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND` | Redis del compose |
 | AI (Bedrock) | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_BEDROCK_REGION`, `BEDROCK_SCORING_MODEL`, `BEDROCK_CV_GENERATION_MODEL`, `BEDROCK_CV_PARSING_MODEL` | Scoring su Haiku 4.5, generazione e parsing su Opus 5. Dallo Sprint 67 **in UE**, come dichiarato nell'informativa: `AWS_BEDROCK_REGION=eu-central-1` e profili di inferenza `eu.anthropic.claude-haiku-4-5-20251001-v1:0` / `eu.anthropic.claude-opus-5` (instradamento solo verso regioni AWS dell'UE; vanno abilitati in Bedrock → Model access nella regione di Francoforte). Sono anche i default del codice. L'API Anthropic diretta non è più usata (dal 18/08/2026) |
+| Observability AI (Langfuse) | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | Sprint 89. Con le due chiavi valorizzate ogni chiamata AI è una trace su Langfuse (prompt, risposta, token, costo, latenza); vuote = disattivato. `LANGFUSE_BASE_URL=https://cloud.langfuse.com` (regione UE). Chiavi dal progetto Langfuse → Settings → API Keys, mai nel repository |
 | Fonte offerte | `APIFY_API_TOKEN` | Unica variabile letta dal codice (altre varianti nel `.env` sono ignorate) |
 | Login Google | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | **Oggi vuote in produzione** → login Google non attivo e, dallo Sprint 67, pulsante nascosto (compare solo con `GOOGLE_OAUTH_CLIENT_ID` valorizzato). Non valorizzarle prima di aver completato il flusso (sessione → token, accettazioni legali) |
 | Push | `VAPID_PRIVATE_KEY`, `VAPID_PUBLIC_KEY`, `VAPID_CLAIMS_EMAIL` | |
@@ -244,6 +245,14 @@ Migrazioni: `accounts/0013` (versione delle novità chiuse: gli utenti già regi
 4. **Verifiche:** sezione Ricerche (4ª voce della barra) con "n di 5 attive"; Admin → Saved searches: elementi uniti, al massimo 5 attive per utente Pro, nessuna attiva per i Free; al primo accesso compare il pop-up delle novità. Alla prima raccolta (da lunedì): `RunLog` `collection` con una riga per ricerca, `ricevuti`, `doppioni_titolo`, `scartati_seniority`, `oltre_tetto`, `valutati` e i token dello scoring.
 5. **Ritorno indietro** (solo se necessario): `migrate searches 0004` rimette `keywords` (= primo elemento) ma **non separa le ricerche unite** (per tornare alle ricerche di prima serve il backup del punto 2); poi `migrate jobs 0024`, `migrate accounts 0012` e il codice della versione precedente.
 
+### 4.13 Rilascio dello Sprint 89 (Langfuse)
+
+Nessuna migrazione. Nuova dipendenza `langfuse` (immagine da ricostruire) e variabili `LANGFUSE_*` (§3).
+
+1. Nel `.env` le tre variabili `LANGFUSE_*`.
+2. **Build e avvio** di `web`, `worker` e `beat` da `docker-compose.prod.yml` (§4.1).
+3. **Verifica:** `docker compose -f docker-compose.prod.yml exec web python -c "from langfuse import Langfuse; print(Langfuse().auth_check())"` stampa `True`; dopo una qualsiasi azione AI la trace compare in Langfuse → Tracing. Le trace lette via API usano `GET /api/public/v2/observations` (la vecchia `/api/public/traces` risponde 410 dal 2026-11-16).
+
 ## 5. Task schedulati (Celery Beat, `DatabaseScheduler`)
 
 Creati da migrazioni dati (modificabili da Django Admin → Periodic tasks):
@@ -343,6 +352,8 @@ Un `restart` **non basta**: i container leggono `.env` solo quando vengono creat
 ### 7.6.1 Interventi sul `.env` di produzione (storico)
 - 2026-11-15: aggiunti `LEGAL_CONTROLLER_NAME` e `LEGAL_CONTROLLER_EMAIL` (indirizzo non impostato), su indicazione del committente. I container **non** sono stati ricreati: i dati del titolare compaiono in `/privacy` e `/terms` dal primo `up -d --force-recreate web worker beat` (al più tardi con il rilascio del redesign, `Docs/design/RELEASE.md`).
 
+- 2026-12-06: aggiunte le variabili `LANGFUSE_*` (Sprint 89) e ricreati `web`, `worker` e `beat`.
+
 ### 7.7 Diagnosi rapida
 - Log applicativi: `docker compose -f docker-compose.prod.yml logs --tail 200 web|worker|beat|caddy` (errori 5xx di Django, warning, invii push falliti; mai token o query string).
 - Access log HTTP (JSON, 14 giorni): `docker compose -f docker-compose.prod.yml exec caddy tail -n 50 /var/log/caddy/access.log`.
@@ -350,7 +361,7 @@ Un `restart` **non basta**: i container leggono `.env` solo quando vengono creat
 - Utente bloccato dal limite dei login all'admin (429): attendere 15 minuti dal primo errore.
 - Quota giornaliera dell'import CV esaurita (409): contatore `cv_import_count` di `DailyQuota`, stesso schema di §7.3.
 - Vulnerabilità note delle dipendenze (controllo manuale periodico): `docker compose -f docker-compose.prod.yml run --rm --no-deps --user root web sh -c "pip install -q pip-audit && pip-audit"` e, in `frontend/`, `npm audit --omit=dev`.
-- Esiti di raccolta, scoring, generazioni e chat: modello `RunLog` (Django Admin), con `task_type`, `status`, `message`.
+- Esiti di raccolta, scoring, generazioni e chat: modello `RunLog` (Django Admin), con `task_type`, `status`, `message`. Dettaglio di ogni chiamata AI (prompt, risposta, token, costo, tentativi falliti): Langfuse → Tracing, filtrando per nome (`scoring`, `cv_generation`…) o per id utente (Sprint 89).
 - PDF generato ma "pagina bianca" al download: quasi sempre stack misto dev/prod (§4.3).
 - Email di servizio (Sprint 67) non arrivate: log del worker (`docker compose -f docker-compose.prod.yml logs --tail 200 worker`): "Email non configurata" = credenziali mancanti nel `.env`; errori SMTP di autenticazione = password per le app errata o revocata. I task ritentano 3 volte sugli errori di rete. Un utente che non trova l'email di verifica può chiederne un'altra dal login (3 all'ora per indirizzo); in alternativa, da Django Admin → Users, spuntare `email_verified`.
 - Utente che non vuole accettare la nuova versione di informativa/termini: dalla schermata di accettazione può comunque esportare i dati o eliminare l'account. Il registro delle accettazioni è in Django Admin → Legal acceptances (sola lettura).

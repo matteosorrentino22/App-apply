@@ -257,6 +257,8 @@ def score_job_with_claude(job, profile, wish_description=None, usage=None):
         schema=SCORE_WITH_WISH_JSON_SCHEMA if wish_description else SCORE_JSON_SCHEMA,
         max_tokens=2000,
         usage=usage,
+        name="scoring",
+        user_id=job.user_id,
     )
 
 
@@ -274,4 +276,6 @@ def score_details_with_claude(job, profile, usage=None):
         schema=SCORE_DETAILS_JSON_SCHEMA,
         max_tokens=2000,
         usage=usage,
+        name="score_details",
+        user_id=job.user_id,
     )

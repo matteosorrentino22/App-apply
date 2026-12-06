@@ -221,7 +221,7 @@ def has_sufficient_text(text):
     return len(text.strip()) >= MIN_TEXT_LENGTH
 
 
-def structure_with_claude(raw_text):
+def structure_with_claude(raw_text, user_id=None):
     """Passa a Claude solo il testo estratto (mai il file binario) per la strutturazione."""
     return call_claude_structured(
         model=settings.BEDROCK_CV_PARSING_MODEL,
@@ -230,4 +230,6 @@ def structure_with_claude(raw_text):
         schema=PROFILE_JSON_SCHEMA,
         max_tokens=8000,
         effort="medium",
+        name="cv_import",
+        user_id=user_id,
     )

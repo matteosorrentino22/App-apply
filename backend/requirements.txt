@@ -16,3 +16,4 @@ weasyprint>=69.0,<70.0
 pywebpush>=2.0,<3.0
 gunicorn>=23.0,<24.0
 boto3>=1.35,<2.0
+langfuse>=5.3,<6.0
