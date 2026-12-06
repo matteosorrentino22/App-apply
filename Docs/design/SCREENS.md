@@ -74,6 +74,21 @@ I mockup sono stati aggiornati il 2026-12-05 all'as-is dello Sprint 87 (ruoli e 
 | `novita-popup` | Pop-up delle novità | Punti brevi, "Da fare", pulsante verso la sezione, "Non mostrare più". **Sprint 88:** terzo punto senza numeri: "Ti mostriamo i job più adatti a te, già ordinati." |
 | `detail-sotto-6` | Dettaglio con punteggio sotto 6 | Una riga di spiegazione; corrispondenze e gap preparati all'apertura con indicatore di attesa |
 
+### Sprint 90–91 — Candidature (**da implementare**)
+
+| Mockup | Cosa mostra | Sprint |
+|---|---|---|
+| `candidature-jobs-swipe` | Swipe a destra su un job = Candidati, avviso "Aggiunta alle candidature · N azioni da fare" con Annulla; barra a 5 voci | 90 |
+| `candidature-swipe-upsell` | Invito a Executive quando Free o Pro fanno lo swipe a destra | 90 |
+| `detail-candidati` | Dettaglio con pulsante **Candidati** accanto a "Genera CV" (che diventa secondario) e "Sito azienda" al posto di "Annuncio" | 90 |
+| `candidature-lista` | Sezione Candidature: Risposte standard in cima, filtri, card piccole con stato e "N azioni" | 90 (stati automatici: 91) |
+| `candidatura-azioni`, `candidatura-cv-in-generazione` | Azioni numerate con avanzamento; CV "Generalo tu" / "Lo genero e lo modifico"; generazione in background | 90 |
+| `candidatura-in-compilazione`, `candidature-notifiche`, `candidatura-servono-risposte`, `candidatura-pronta` | Compilazione automatica, notifiche, risposte mancanti, conferma prima dell'invio con riepilogo e fonti | 91 |
+| `candidatura-inviata` | Dopo l'invio: stato Inviata / Colloquio / Offerta / Rifiutata e documenti usati | 90 |
+| `candidatura-a-mano-pacchetto`, `candidatura-a-mano-conferma` | Riserva "Da fare a mano": pacchetto pronto e "Hai inviato la candidatura?" (nello Sprint 90 è il flusso di tutte le candidature) | 90 |
+| `risposte-standard` | Questionario delle risposte standard con dati sensibili solo su consenso | 90 |
+| `candidature-bloccata` | Sezione bloccata per Free e Pro con invito a Executive | 90 |
+
 ## 5. Accesso, onboarding, legale
 | Mockup | Codice | Cosa cambia |
 |---|---|---|
