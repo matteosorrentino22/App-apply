@@ -10,6 +10,20 @@ Numero: `git log` e `ls sprints/` arrivano a 89.
 ## Parte 0 — Misura (prima di scrivere codice)
 Sui job raccolti negli ultimi 30 giorni: quanti sono Easy Apply di LinkedIn e quanti hanno un link esterno; tra gli esterni, domini e ATS più frequenti (Greenhouse, Lever, Workday, SmartRecruiters…) con conteggi e percentuali; quanti richiedono probabilmente un login. Controllare anche, su risposte grezze della fonte, **quali campi contengono il link al sito dell'azienda** (es. `applyUrl`, `applyType`) e perché oggi "Vai all'annuncio" porta quasi sempre su LinkedIn. Riportare i numeri nella scheda: servono per lo Sprint 91.
 
+## Esito della misura (2026-12-06, sola lettura, nessun dato personale)
+| Misura | Risultato |
+|---|---|
+| Job raccolti negli ultimi 30 giorni | 8.328 |
+| `apply_url` salvato verso LinkedIn | **8.328 (100 %)**: nessun link al sito dell'azienda è mai stato salvato |
+| Annunci grezzi della fonte esaminati (esecuzioni del 04–05/12, l'unico storico disponibile sull'account attuale della fonte) | 258 |
+| `applyType` = `EXTERNAL` (candidatura sul sito dell'azienda) | 202 (**78 %**) |
+| `applyType` = `EASY_APPLY` (candidatura dentro LinkedIn) | 56 (**22 %**) |
+| Campi della fonte con il link al sito dell'azienda | **nessuno**: `applyUrl` e `jobUrl` contengono sempre il link LinkedIn dell'annuncio, anche per gli `EXTERNAL`; nessun altro campo contiene link esterni; l'actor non ha un'opzione per ottenerlo (schema di input letto il 2026-12-06) |
+| Descrizioni con un link | 772 su 8.328 (9 %); domini di ATS citati nel testo: trascurabili (non utilizzabili per misurare gli ATS) |
+| ATS più frequenti e quanti richiedono un login | **non misurati**: il link vero si trova solo nella pagina pubblica dell'annuncio su LinkedIn (o nel suo reindirizzamento), e lo scaricamento in serie di quelle pagine non è stato autorizzato in questa sessione; serve una decisione del committente |
+
+**Perché "Vai all'annuncio" porta sempre su LinkedIn:** la fonte restituisce in `applyUrl` il link LinkedIn dell'annuncio anche per le candidature esterne, e il codice salva `applyUrl or jobUrl`, cioè sempre LinkedIn. Il tipo `applyType` non viene salvato.
+
 ## Parte 1 — Piano Executive (A29)
 - Nuovo valore del piano, sopra Pro: **tutto ciò che vale per Pro vale per Executive** (massimali, raccolta automatica, modalità, lavoro dei desideri…), in più le Candidature. Assegnato dal Django Admin.
 - Free e Pro vedono le Candidature bloccate con invito a **Executive** (mockup `candidature-bloccata`, `candidature-swipe-upsell`).
