@@ -16,6 +16,7 @@ Seconda parte delle Candidature (Sprint 90). Riferimento tecnico: `Docs/design/C
 
 ## Correzioni dello Sprint 90 da includere
 - **Filtri della sezione Candidature:** il numero è attaccato all'etichetta ("Da fare0", "Inviate25"). Va staccato con uno spazio o mostrato come nel mockup `candidature-lista` ("Da fare 3": numero dopo l'etichetta, separato e un po' più tenue). Verificare anche in inglese e con la dimensione del testo Grande.
+- **Pulsanti in fondo al dettaglio del job:** con il CV già generato oggi compaiono due pulsanti grandi, "Segna candidatura fatta" e "Candidati", che occupano troppo spazio. "Segna candidatura fatta" va spostato nel **menu dei tre puntini** in alto (per tutti i piani); in fondo resta **solo "Candidati"** a tutta larghezza (per Free e Pro apre l'invito a Executive, come oggi). Senza CV generato la barra in fondo resta com'è (mockup `detail-candidati`).
 
 ## Indicazioni per chi implementa (non vincolanti)
 - Componenti approvate dal committente: **Playwright + Chromium** nell'immagine e un **processo Celery dedicato** (`worker-apply`, coda `apply`, concorrenza 1), stessa immagine di web/worker/beat. Controllare la memoria libera prima di avviare una sessione del browser; se il VPS non basta, segnalarlo (il committente è d'accordo a ingrandirlo).
