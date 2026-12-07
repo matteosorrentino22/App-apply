@@ -38,6 +38,9 @@ import { ActionCostHint } from '@/components/ActionCost'
 import { useUsage } from '@/lib/usage'
 import { todayInputValue } from '../utils/date'
 import { JOB_LIST_SEARCH_STORAGE_KEY } from '../utils/jobListUrl'
+import { hasApplications, hasProFeatures } from '../utils/plan'
+import { createApplication, deleteApplication } from '../api/applications'
+import ExecutiveUpsellSheet from '@/components/ExecutiveUpsellSheet'
 
 const SECTIONS = ['main', 'imported', 'favorites', 'archived']
 const RECRUITER_VALUES = ['yes', 'no']
@@ -367,6 +370,33 @@ export default function JobListPage() {
     })
   }
 
+  // Sprint 90 (A30): swipe a destra = Candidati. Il job resta in lista; per
+  // Free e Pro si apre l'invito a Executive.
+  const [upsellOpen, setUpsellOpen] = useState(false)
+  async function handleApply(job) {
+    if (!hasApplications(user)) {
+      setUpsellOpen(true)
+      return
+    }
+    try {
+      const application = await createApplication(job.id)
+      if (!application.created) {
+        showToast(t('applications.alreadyAdded'))
+        return
+      }
+      const pending = application.pending_actions
+      const actions = pending === 1 ? t('applications.actionsTodoOne') : t('applications.actionsTodoMany').replace('{count}', pending)
+      showToast(pending ? t('applications.addedToast').replace('{actions}', actions) : t('applications.addedToastDone'), {
+        action: {
+          label: t('jobs.undo'),
+          onClick: () => deleteApplication(job.id).catch(() => showToast(t('common.genericError'))),
+        },
+      })
+    } catch {
+      showToast(t('applications.applyFailed'))
+    }
+  }
+
   async function handleUnarchive(job) {
     setJobs((current) => current.filter((j) => j.id !== job.id))
     await unarchiveJob(job.id)
@@ -409,7 +439,7 @@ export default function JobListPage() {
   const swipeProps =
     section === 'archived'
       ? { onSwipe: handleUnarchive, swipeLabel: t('jobs.unarchive') }
-      : { onSwipe: handleArchive, swipeLabel: t('jobs.archive') }
+      : { onSwipe: handleArchive, swipeLabel: t('jobs.archive'), onSwipeRight: handleApply, swipeRightLabel: t('applications.swipeLabel') }
   const importBlocked = usage?.actions?.import?.next_charge === 'blocked'
   const EmptyIcon = EMPTY_ICONS[section]
   const filtered = activeFilterCount > 0 || searching
@@ -494,7 +524,7 @@ export default function JobListPage() {
       {section === 'imported' && (
         <section className="flex flex-col gap-3 rounded-card border border-border bg-card p-4 shadow-card">
           <h2 className="text-xs font-bold uppercase tracking-[0.06em] text-muted-foreground">{t('jobs.importCardTitle')}</h2>
-          {user?.plan === 'pro' ? (
+          {hasProFeatures(user) ? (
             <form onSubmit={handleImport} className="flex flex-col gap-3">
               <div className="relative">
                 <LinkIcon className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
@@ -616,6 +646,7 @@ export default function JobListPage() {
         </ModalContent>
       </Modal>
 
+      <ExecutiveUpsellSheet open={upsellOpen} onOpenChange={setUpsellOpen} />
       {costDialog}
     </div>
   )

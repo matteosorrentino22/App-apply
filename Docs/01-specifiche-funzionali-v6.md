@@ -1,7 +1,7 @@
 # Specifiche Funzionali — App di ricerca lavoro e generazione CV
 
 > **Documento:** 01 — Specifiche funzionali
-> **Versione:** 6 — descrive l'as-is al 2026-11-14 (Sprint 66 sicurezza, Sprint 67 privacy e GDPR, Sprint 68 lista job, scoring e raccolta, Sprint 69 generazione, editor e chat, Sprint 70 account, profilo, notifiche e frontend, Sprint 71 testi del server in italiano e inglese, Sprint 73 navigazione a 3 voci, Sprint 74 lista Jobs, Sprint 75 dettaglio job e Sprint 76 editor, Sprint 78 profilo e impostazioni e Sprint 79 accesso, onboarding e pagine legali e Sprint 80 rifinitura e Sprint 81 correzioni dopo la prova su iPhone e Sprint 82 attività come chip, stipendio e contratto e Sprint 83 anteprima PDF su iPhone e Android del redesign UI, Sprint 84 ricerche su più città, modalità di lavoro, lavoro dei desideri e dimensione del testo, Sprint 86 massimali delle ricerche configurabili, Sprint 87 sezione Ricerche, ricerche compatte, tetti di job, weekend e novità, Sprint 88 weekend compatto e prima raccolta nel weekend, Sprint 77 raccolta automatica Pro)
+> **Versione:** 6 — descrive l'as-is al 2026-11-14 (Sprint 66 sicurezza, Sprint 67 privacy e GDPR, Sprint 68 lista job, scoring e raccolta, Sprint 69 generazione, editor e chat, Sprint 70 account, profilo, notifiche e frontend, Sprint 71 testi del server in italiano e inglese, Sprint 73 navigazione a 3 voci, Sprint 74 lista Jobs, Sprint 75 dettaglio job e Sprint 76 editor, Sprint 78 profilo e impostazioni e Sprint 79 accesso, onboarding e pagine legali e Sprint 80 rifinitura e Sprint 81 correzioni dopo la prova su iPhone e Sprint 82 attività come chip, stipendio e contratto e Sprint 83 anteprima PDF su iPhone e Android del redesign UI, Sprint 84 ricerche su più città, modalità di lavoro, lavoro dei desideri e dimensione del testo, Sprint 86 massimali delle ricerche configurabili, Sprint 87 sezione Ricerche, ricerche compatte, tetti di job, weekend e novità, Sprint 88 weekend compatto e prima raccolta nel weekend, Sprint 90 piano Executive e Candidature in fase manuale, Sprint 77 raccolta automatica Pro)
 > **Stato:** corrente. Documento vivo: va aggiornato nello stesso commit dello sprint che cambia il comportamento dell'app (regola in `CLAUDE.md` → "Workflow sprint").
 > **Ambito:** descrive *cosa fa oggi* l'applicazione (non *come* è costruita).
 > **Riferimenti incrociati:**
@@ -555,10 +555,12 @@ Dallo Sprint 44 l'**arricchimento del profilo è stato eliminato** e sostituito 
   - registra la data e azzera il timer della notifica di inattività (§4.12).
 - **"Annulla candidatura"** (Sprint 69), al posto del pulsante precedente sui job già marcati (dallo Sprint 75 nella barra in basso), chiede conferma in una finestra ("Annullare "candidatura fatta"?", Sì, annulla / No, lascia com'è, mockup `undo-application`) e riporta il job a "CV generato" se ha un CV, altrimenti a "nuovo"; la data della candidatura si azzera e il job esce dal conteggio "Candidature fatte" della Home. Il timer di inattività **non** torna indietro: resta quello della candidatura annullata.
 - La candidatura vera e propria si fa sul portale di origine.
+- **Pulsante "Candidati"** (Sprint 90, A30, mockup `detail-candidati`): sui job non ancora marcati la barra in basso del dettaglio ha **"Candidati"** come pulsante principale e, accanto in secondario, l'azione di prima ("Genera CV ▾" senza CV, "Segna candidatura fatta" con il CV). Per gli Executive mette il job tra le Candidature (o apre quella che c'è già) e porta alle sue azioni (§4.25); per Free e Pro apre l'invito a Executive. "Vai all'annuncio" non cambia: la fonte restituisce solo il link LinkedIn dell'annuncio (misura dello Sprint 90).
+- Dallo Sprint 90 "Segna candidatura fatta" (per tutti i piani) crea anche una candidatura **Inviata** nella sezione Candidature, e "Annulla candidatura" la toglie (o, se era nata dalla sezione, la riporta a "Da completare"). Le candidature già marcate prima dello Sprint 90 sono diventate Inviate con la data della marcatura.
 
 ### 4.11 Monetizzazione
 
-**Piani.** Esistono due piani, **Free** e **Pro**. Le differenze sono nei massimali qui sotto, nelle ricerche e, dallo Sprint 77, nella **raccolta automatica** (solo Pro, §4.14). Scoring e tutte le altre funzioni sono uguali per entrambi.
+**Piani.** Esistono tre piani, **Free**, **Pro** e, dallo Sprint 90 (A29), **Executive**. Le differenze tra Free e Pro sono nei massimali qui sotto, nelle ricerche e, dallo Sprint 77, nella **raccolta automatica** (solo Pro, §4.14). **Executive include tutto il piano Pro** (stessi massimali, ricerche, raccolta automatica, modalità di lavoro, lavoro dei desideri) e in più la sezione **Candidature** (§4.25). Scoring e tutte le altre funzioni sono uguali per tutti. Nelle tabelle sotto la colonna Pro vale anche per Executive.
 
 **Massimali giornalieri e prezzi extra.** Ogni azione ha un **contatore giornaliero proprio**, indipendente dagli altri. Oltre il massimale si prosegue **a credito**, scalando il prezzo unitario dal saldo. Con saldo insufficiente l'azione è **bloccata con un messaggio**.
 
@@ -599,7 +601,7 @@ Dallo Sprint 44 l'**arricchimento del profilo è stato eliminato** e sostituito 
 - Non c'è checkout né ricarica self-service.
 - **Non esistono voucher né codici sconto.**
 - Piano e credito si modificano **solo dall'amministratore** (pannello di amministrazione). In Impostazioni l'utente vede piano e saldo, con la nota "Piano e credito sono gestiti dall'amministratore".
-- Il **downgrade Pro→Free** disattiva tutte le ricerche (§4.2).
+- Il **downgrade Pro→Free** (o Executive→Free) disattiva tutte le ricerche (§4.2); Executive→Pro non le tocca. Le candidature e le risposte standard restano salvate ma la sezione torna bloccata.
 
 > **Conseguenza operativa.** Senza credito caricato dall'amministratore, i massimali sono di fatto **tetti rigidi** e le chat degli editor non sono utilizzabili.
 
@@ -925,7 +927,7 @@ Export ed eliminazione sono disponibili anche dalla schermata di accettazione de
 
 ### 4.24 Sezione Ricerche e pop-up delle novità (Sprint 87, SPEC-DELTA A21, A27)
 
-**Sezione Ricerche** (`/searches`, 4ª voce della barra: **Jobs · Profilo · Ricerche · Impostazioni**, mobile e desktop; mockup `ricerche-sezione-pro`, `ricerche-sezione-free`, `ricerche-limite-5`):
+**Sezione Ricerche** (`/searches`, dallo Sprint 90 3ª voce della barra **Jobs · Candidature · Ricerche · Profilo · Impostazioni**, mobile e desktop — nello Sprint 87 era **Jobs · Profilo · Ricerche · Impostazioni**; mockup `ricerche-sezione-pro`, `ricerche-sezione-free`, `ricerche-limite-5`):
 - titolo "Ricerche" con il pulsante **"Nuova"** (disattivato al massimo di ricerche salvate);
 - *(Sprint 88, A28: tolto il riquadro "Ogni giorno valutiamo al massimo N job": l'utente deve percepire che i job mostrati sono quelli disponibili. Il tetto per ricerca resta nel pannello della ricerca.)*
 - per i Pro, in cima: **Raccolta automatica** (§4.14) e **Lavoro dei desideri** ("Attivo · città · in più alle ricerche attive", §4.23);
@@ -933,6 +935,40 @@ Export ed eliminazione sono disponibili anche dalla schermata di accettazione de
 - per i Free, sotto: raccolta automatica e lavoro dei desideri bloccati con il badge PRO e il riquadro "Sblocca con Pro" (5 ricerche attive invece di 1; fino a 5 ruoli o 20 aziende in 10 città o in tutto il paese; più job a ogni raccolta (Sprint 88: senza numeri); raccolta automatica, modalità di lavoro, lavoro dei desideri) con "Scopri Pro" (pagina dei limiti).
 
 **Pop-up delle novità** (mockup `novita-popup`): solo per gli utenti **già registrati** al rilascio (mai per chi si registra dopo). Titolo "Novità" con la data, 3–4 punti brevi (dallo Sprint 88 il terzo è "Ti mostriamo i job più adatti a te, già ordinati.", senza numeri e senza cambiare la versione delle novità), riquadro **"Da fare"** con le azioni richieste (Pro: "abbiamo unito le tue ricerche simili. Controlla quali tenere attive (al massimo 5)."; Free: "le tue ricerche sono state spente. Scegli quella da tenere attiva."), pulsante **"Vai alle Ricerche"**, **"Non mostrare più"** (salvato sull'account) e "Chiudi" (lo nasconde fino alla sessione successiva). Compare di nuovo solo alla versione successiva delle novità; il testo è nell'app, in italiano e in inglese, e si scrive a ogni sprint che lo richiede.
+
+### 4.25 Candidature — fase manuale (Sprint 90, SPEC-DELTA A29–A31, A33)
+
+**Chi la vede.** La voce **Candidature** è la 2ª della barra (**Jobs · Candidature · Ricerche · Profilo · Impostazioni**; a 320 px le cinque etichette restano visibili). Solo il piano **Executive** la usa. Free e Pro vedono la sezione **bloccata** (mockup `candidature-bloccata`): badge EXECUTIVE, "Candidati con pochi tocchi", quattro punti, "Scopri Executive" (porta alle Impostazioni: il piano lo cambia l'amministratore) e "Executive include tutto il piano Pro.".
+
+**Avvio.**
+- **Swipe a destra** sulla card di un job (a sinistra resta "Archivia"; mockup `candidature-jobs-swipe`) oppure **"Candidati"** nel dettaglio (§4.10).
+- Executive: la candidatura viene creata e il **job resta in lista**; avviso "Aggiunta alle candidature · N azioni da fare" con **Annulla** (toglie la candidatura). Un secondo swipe sullo stesso job non crea doppioni: avviso "È già tra le candidature", senza Annulla.
+- Free e Pro: si apre l'invito a Executive (mockup `candidature-swipe-upsell`: "Con Executive lo swipe a destra mette il job tra le candidature…", "Scopri Executive", "Non ora").
+- Nessuna generazione automatica allo swipe.
+
+**Lista** (`/applications`, mockup `candidature-lista`):
+- in cima la riga **Risposte standard** ("Complete · usate in ogni candidatura" oppure "Da completare · servono per ogni candidatura");
+- filtri a pillola con il conteggio: **Da fare** (Da completare e Da fare a mano), **Inviate**, **Colloquio**, **Offerta**, **Rifiutate**. Il filtro "In corso" del mockup arriverà con l'agente (Sprint 91), con gli stati "In coda" e "In compilazione";
+- card piccole: stato, ruolo, "azienda · contesto" (es. "manca il CV", "Easy Apply su LinkedIn", "inviata il 28 nov") e, prima dell'invio, il badge "N azioni";
+- **swipe a sinistra** su una card = rimuovi, con Annulla. Il job resta tra i Jobs, con l'eventuale CV.
+
+**Stati della candidatura** (distinti dai tre stati del job): **Da completare**, **Da fare a mano** (Easy Apply di LinkedIn, riconosciuti dal tipo di candidatura indicato dalla fonte), **Inviata**, **Colloquio**, **Offerta**, **Rifiutata**. Il job passa a "Candidatura fatta" solo quando l'utente conferma l'invio.
+
+**Azioni** (`/applications/<job>`, mockup `candidatura-azioni`, `candidatura-cv-in-generazione`): in alto "N azioni da fare" (o "Nessuna azione da fare"), una barra di avanzamento e "X di 4 completate"; sotto, le azioni numerate, spuntate quando sono fatte:
+1. **Risposte standard**: "Compila le risposte" apre il questionario; al ritorno l'azione è spuntata se ci sono i campi obbligatori.
+2. **CV per questo job**: **"Generalo tu"** fa partire la generazione in **background** (stessa quota o credito del CV, scalati **una volta sola** al tocco, con la conferma del costo se va a credito; restituiti se la generazione fallisce). L'azione mostra "In generazione… puoi continuare a usare l'app, si spunta da sola." e la pagina si aggiorna ogni 10 secondi; una seconda generazione sullo stesso job è rifiutata finché la prima è in corso. **"Lo genero e lo modifico"** apre il dettaglio del job con il pannello "Genera CV" (colma i gap, poi editor come sempre).
+3. **Cover letter**: nello Sprint 90 facoltativa: "Generala" apre il pannello della cover letter nel dettaglio, "Salta" la segna come non richiesta (con "Ripristina").
+4. **Invio**: "Prepara l'invio" apre il pacchetto (sotto). Un CV in generazione non conta tra le azioni da fare.
+
+**Invio a mano** (A33; nello Sprint 90 vale per **tutte** le candidature, mockup `candidatura-a-mano-pacchetto`, `candidatura-a-mano-conferma`): pannello "Pronto per l'invio" con il motivo ("è un Easy Apply di LinkedIn, che non possiamo compilare per te…" oppure "la compilazione automatica non c'è ancora…"), CV e cover letter da scaricare, **risposte pronte** con il pulsante **Copia** (nome e cognome, email e telefono del profilo, RAL, preavviso, permessi di lavoro, visto, trasferimento, viaggi, modalità, indirizzo, link, patente, "come ci hai conosciuto", consenso a selezioni future, domande personalizzate; i dati sensibili solo con il consenso), **"Apri il modulo su LinkedIn"** (il link dell'annuncio) e "L'ho già inviata". Tornando nell'app dopo aver aperto il modulo compare **"Hai inviato la candidatura?"** ("Sì, inviata" / "Non ancora"): con Sì la candidatura è **Inviata** e il job **Candidatura fatta**.
+
+**Dopo l'invio** (mockup `candidatura-inviata`): "A che punto sei" con **Inviata / Colloquio / Offerta / Rifiutata**, "Inviata il <data>. Aggiorna lo stato quando l'azienda ti risponde.", il CV usato da scaricare e il link alle risposte usate.
+
+**Risposte standard** (`/applications/answers`, mockup `risposte-standard`), compilate una volta e usate in ogni candidatura:
+- **obbligatorie**: permesso di lavoro per paese (Sì / No / Serve permesso, fino a 10 paesi), sponsorizzazione del visto (Sì/No), RAL attesa, preavviso, disponibilità a trasferirsi (Sì / No / Da valutare);
+- facoltative: RAL attuale, disponibilità a viaggiare, modalità preferita, link (fino a 5), indirizzo, patente, come ci hai conosciuto (predefinito "LinkedIn"), consenso a essere ricontattati, altre domande frequenti con risposta (fino a 50);
+- **dati sensibili** (categoria protetta, genere, origine, disabilità, stato di veterano): si mostrano e si salvano **solo con la casella di consenso separata** "Acconsento a salvarli e usarli nelle candidature"; senza consenso vale sempre "Preferisco non rispondere". Togliendo la spunta e salvando, i dati sensibili salvati si **cancellano**;
+- nello Sprint 90 le risposte **non vanno all'AI** né a terzi: servono solo da copiare nei moduli. Sono nell'export dei dati e si cancellano con l'account (informativa 1.3).
 
 ---
 
@@ -1120,6 +1156,15 @@ Formato: checklist di condizioni verificabili sull'as-is.
 - ☐ "Segna candidatura fatta" è disponibile anche senza CV, una sola volta per job, e azzera il timer di inattività.
 - ☐ "Annulla candidatura", dopo conferma, riporta il job a "CV generato" (o "nuovo" senza CV) senza toccare il timer di inattività (Sprint 69).
 - ☐ Durante la generazione del CV il pulsante mostra "Generazione…" ed è disabilitato.
+
+### Candidature (Sprint 90)
+- ☐ Executive ha tutto il piano Pro e la sezione Candidature; Free e Pro la vedono bloccata, e swipe a destra e "Candidati" aprono l'invito a Executive.
+- ☐ Swipe a destra (Executive) crea la candidatura, il job resta in lista, avviso con le azioni da fare e Annulla; un secondo swipe non crea doppioni.
+- ☐ Gli Easy Apply di LinkedIn nascono "Da fare a mano"; gli altri "Da completare".
+- ☐ "Generalo tu" genera il CV in background, scala quota o credito una volta sola, si spunta da solo; un fallimento restituisce quota o credito.
+- ☐ I dati sensibili delle risposte standard si salvano solo con il consenso separato e si cancellano alla revoca.
+- ☐ "Sì, inviata" porta la candidatura a Inviata e il job a "Candidatura fatta"; dopo l'invio si sceglie Colloquio, Offerta o Rifiutata.
+- ☐ "Segna candidatura fatta" dal dettaglio crea una candidatura Inviata; le candidature marcate prima dello Sprint 90 sono Inviate.
 
 ### Generazione CV e "colma i gap"
 - ☐ La generazione è disponibile su qualunque job, entro il massimale (Free 1, Pro 10 al giorno) o, oltre, a credito (1,50 €). Con saldo insufficiente è bloccata con un messaggio.

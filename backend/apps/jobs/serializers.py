@@ -144,6 +144,7 @@ class JobSerializer(serializers.ModelSerializer):
             "work_mode",
             "is_wish_match",
             "score_details_pending",
+            "apply_type",
             "matched_search",
             "applicants_count",
             "applicants_bucket",

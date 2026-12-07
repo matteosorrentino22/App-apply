@@ -7,6 +7,7 @@ import { dismissNews } from '../api/auth'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { Modal, ModalActions, ModalContent, ModalDescription, ModalTitle } from '@/components/ui/modal'
+import { hasProFeatures } from '../utils/plan'
 
 // Pop-up delle novità (Sprint 87, SPEC-DELTA A27, mockup `novita-popup`).
 // Compare se `/me` ha `news_version` (utenti registrati prima del rilascio
@@ -58,7 +59,7 @@ export default function NewsDialog() {
   }
 
   const key = (name) => `news.v${version}.${name}`
-  const plan = user.plan === 'pro' ? 'Pro' : 'Free'
+  const plan = hasProFeatures(user) ? 'Pro' : 'Free'
   return (
     <Modal open onOpenChange={(open) => !open && closeForSession()}>
       <ModalContent data-testid="news-dialog">

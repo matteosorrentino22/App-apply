@@ -14,6 +14,7 @@ from apps.cv.models import CoverLetterDocument, CoverLetterDraft, CVDocument, CV
 from apps.jobs.models import DailyQuota, Job, JobFilterPreset, RunLog
 from apps.notifications.models import PushSubscription
 from apps.profiles.models import Certification, Education, Experience, Language, Profile, Skill
+from apps.applications.models import ApplicationAnswers, JobApplication
 from apps.searches.models import JobWish, SavedSearch
 
 from .models import AuthToken, LegalAcceptance
@@ -39,7 +40,8 @@ README = """App-apply — esportazione dei tuoi dati / your data export
 
 IT
 - dati.json: tutti i dati del tuo account in formato JSON (account, accettazioni
-  di informativa e termini, profilo e sezioni, ricerche salvate, lavoro dei desideri, offerte con
+  di informativa e termini, profilo e sezioni, ricerche salvate, lavoro dei desideri, risposte standard
+  e candidature, offerte con
   punteggi e motivazioni, documenti generati con il loro contenuto, bozze e
   cronologie delle chat, messaggi di networking, filtri salvati, quote
   giornaliere, sessioni attive, sottoscrizioni alle notifiche, registri delle
@@ -49,7 +51,8 @@ IT
 
 EN
 - dati.json: all your account data in JSON format (account, privacy policy and
-  terms acceptances, profile and sections, saved searches, dream job, jobs with scores and
+  terms acceptances, profile and sections, saved searches, dream job, standard answers and
+  applications, jobs with scores and
   reasons, generated documents with their content, drafts and chat histories,
   networking messages, saved filters, daily quotas, active sessions, push
   subscriptions, processing logs). The password is not included (it is only
@@ -120,6 +123,10 @@ def build_export(user):
         # keyword ricavate dall'AI, che l'app non mostra ma sono dati
         # dell'utente: diritto di accesso).
         "job_wish": _rows(JobWish.objects.filter(user=user), exclude=("user_id",)),
+        # Sprint 90: risposte standard (compresi i dati sensibili, se salvati
+        # con il consenso) e candidature.
+        "application_answers": _rows(ApplicationAnswers.objects.filter(user=user), exclude=("user_id",)),
+        "job_applications": _rows(JobApplication.objects.filter(user=user).order_by("id"), exclude=("user_id",)),
         "jobs": _rows(Job.objects.filter(user=user).order_by("id"), exclude=("user_id",)),
         "cv_documents": cv_documents,
         "cv_drafts": _rows(CVDraft.objects.filter(user=user).order_by("id"), exclude=("user_id",)),

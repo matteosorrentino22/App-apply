@@ -1,0 +1,182 @@
+import { execFileSync } from 'node:child_process'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { test, expect } from '@playwright/test'
+
+// Sezione Candidature (Sprint 90, SPEC-DELTA A29–A33): solo Executive.
+// Free e Pro: swipe a destra e "Candidati" aprono l'invito, la sezione è
+// bloccata. Executive: swipe a destra con avviso e Annulla, azioni,
+// risposte standard con consenso ai dati sensibili, invio a mano, esito.
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const BACKEND_DIR = path.resolve(__dirname, '../../backend')
+const BACKEND_ENV = {
+  ...process.env,
+  DJANGO_SECRET_KEY: 'dev-insecure-secret-key',
+  DJANGO_DEBUG: 'true',
+  DJANGO_ALLOWED_HOSTS: 'localhost,127.0.0.1',
+  POSTGRES_HOST: 'localhost',
+}
+const INVITE_CODE = process.env.E2E_INVITE_CODE || ''
+
+function python(args) {
+  return execFileSync('.venv/bin/python', ['manage.py', ...args], { cwd: BACKEND_DIR, env: BACKEND_ENV }).toString()
+}
+
+let suffix = 0
+async function loginSeeded(page, request, baseURL, plan) {
+  suffix += 1
+  const email = `e2e-apply-${Date.now()}-${suffix}@example.com`
+  const password = 'SuperSecret123!'
+  await request.post(`${baseURL}/api/accounts/register/`, {
+    data: { email, password, invite_code: INVITE_CODE, accept_privacy: true, accept_terms: true, confirm_age: true },
+  })
+  python(['seed_e2e_jobs', email])
+  if (plan) python(['set_e2e_account', email, `--plan=${plan}`, '--credit=0'])
+  await page.goto('/login')
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password').fill(password)
+  await page.getByRole('button', { name: 'Accedi', exact: true }).click()
+  await page.waitForURL(/onboarding|list/)
+  await page.goto('/list')
+  return email
+}
+
+function cardFor(page, title) {
+  return page.locator('[data-testid="swipe-row"]', { hasText: title })
+}
+
+async function swipeRight(page, title) {
+  const card = cardFor(page, title)
+  await card.scrollIntoViewIfNeeded()
+  const box = await card.boundingBox()
+  await page.mouse.move(box.x + 20, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 160, box.y + box.height / 2, { steps: 10 })
+  await page.mouse.up()
+}
+
+test('Free: swipe a destra e "Candidati" aprono l’invito a Executive, sezione bloccata', async ({ page, request, baseURL }) => {
+  await loginSeeded(page, request, baseURL)
+  await swipeRight(page, 'Project Manager')
+  const upsell = page.getByTestId('executive-upsell')
+  await expect(upsell.getByText('Executive include tutto il piano Pro.')).toBeVisible()
+  await upsell.getByRole('button', { name: 'Non ora' }).click()
+  await expect(upsell).toHaveCount(0)
+  // Il job resta in lista, non archiviato.
+  await expect(cardFor(page, 'Project Manager')).toBeVisible()
+
+  await page.getByRole('navigation', { name: 'Navigazione principale' }).first().getByRole('link', { name: 'Candidature' }).click()
+  await expect(page).toHaveURL(/\/applications$/)
+  await expect(page.getByTestId('applications-locked').getByText('Candidati con pochi tocchi')).toBeVisible()
+  await expect(page.getByTestId('applications-locked').getByRole('button', { name: 'Scopri Executive' })).toBeVisible()
+
+  await page.goto('/list')
+  await cardFor(page, 'Project Manager').getByRole('link', { name: 'Project Manager' }).click()
+  await page.getByTestId('job-apply').click()
+  await expect(page.getByTestId('executive-upsell')).toBeVisible()
+  await page.getByTestId('executive-upsell').getByRole('button', { name: 'Scopri Executive' }).click()
+  await expect(page).toHaveURL(/\/settings$/)
+})
+
+test('Executive: swipe a destra con Annulla, azioni, risposte standard, invio a mano ed esito', async ({ page, request, baseURL }) => {
+  test.setTimeout(120000)
+  await loginSeeded(page, request, baseURL, 'executive')
+
+  // Swipe a destra: avviso con le azioni da fare e Annulla; il job resta in lista.
+  await swipeRight(page, 'Backend Developer')
+  const toast = page.getByRole('status').filter({ hasText: 'Aggiunta alle candidature' })
+  await expect(toast).toContainText('4 azioni da fare')
+  await toast.getByRole('button', { name: 'Annulla' }).click()
+  await expect(cardFor(page, 'Backend Developer')).toBeVisible()
+
+  await swipeRight(page, 'Project Manager')
+  await expect(page.getByRole('status').filter({ hasText: 'Aggiunta alle candidature' })).toContainText('4 azioni da fare')
+  // Un secondo swipe non duplica e non offre Annulla.
+  await swipeRight(page, 'Project Manager')
+  await expect(page.getByRole('status').filter({ hasText: 'È già tra le candidature' })).toBeVisible()
+
+  await page.goto('/applications')
+  await expect(page.getByTestId('applications-answers-row')).toContainText('Da completare')
+  const cards = page.getByTestId('application-card')
+  await expect(cards).toHaveCount(1)
+  await expect(cards.first()).toContainText('Project Manager')
+  await expect(cards.first()).toContainText('4 azioni')
+  await cards.first().getByRole('link', { name: 'Project Manager' }).click()
+  await expect(page).toHaveURL(/\/applications\/\d+$/)
+  await expect(page.getByTestId('application-status')).toHaveText('Da completare')
+  await expect(page.getByTestId('application-pending')).toHaveText('4 azioni da fare')
+
+  // Cover letter non richiesta dal modulo: "Salta".
+  await page.getByTestId('action-cover').getByRole('button', { name: 'Salta' }).click()
+  await expect(page.getByTestId('application-pending')).toHaveText('3 azioni da fare')
+
+  // Risposte standard: obbligatori e consenso ai dati sensibili.
+  await page.getByTestId('action-answers').getByRole('button', { name: 'Compila le risposte' }).click()
+  await expect(page).toHaveURL(/\/applications\/answers/)
+  await page.getByLabel('Paese', { exact: true }).fill('Italia')
+  await page.getByRole('radiogroup', { name: 'Serve una sponsorizzazione del visto?' }).getByText('No').click()
+  await page.getByLabel('RAL attesa').fill('50.000 €')
+  await page.getByLabel('Preavviso').fill('1 mese')
+  await page.getByRole('radiogroup', { name: 'Disponibile a trasferirti?' }).getByText('Da valutare').click()
+  await expect(page.getByTestId('answers-sensitive-fields')).toHaveCount(0)
+  await page.getByRole('checkbox', { name: 'Acconsento a salvarli e usarli nelle candidature' }).click()
+  await page.getByTestId('answers-sensitive-fields').getByLabel('Genere').fill('Donna')
+  await page.getByTestId('action-bar').getByRole('button', { name: 'Salva' }).click()
+  await expect(page).toHaveURL(/\/applications\/\d+$/)
+  await expect(page.getByTestId('action-answers')).toHaveAttribute('data-done', 'true')
+  await expect(page.getByTestId('application-pending')).toHaveText('2 azioni da fare')
+
+  // Pacchetto per l'invio a mano: risposte da copiare, poi "Hai inviato?".
+  await page.getByTestId('action-send').getByRole('button', { name: 'Prepara l’invio' }).click()
+  const pack = page.getByTestId('application-package')
+  await expect(pack.getByText('50.000 €')).toBeVisible()
+  await expect(pack.getByText('Donna')).toBeVisible()
+  await expect(pack.getByRole('button', { name: 'Apri il modulo su LinkedIn' })).toBeVisible()
+  await pack.getByRole('button', { name: 'L’ho già inviata' }).click()
+  const question = page.getByTestId('application-sent-question')
+  await expect(question.getByText('Hai inviato la candidatura?')).toBeVisible()
+  await question.getByRole('button', { name: 'Sì, inviata' }).click()
+  await expect(page.getByTestId('application-status')).toHaveText('Inviata')
+
+  // Esito dopo l'invio.
+  await page.getByRole('radiogroup', { name: 'A che punto sei' }).getByText('Colloquio').click()
+  await expect(page.getByTestId('application-status')).toHaveText('Colloquio')
+
+  // Il job è "Candidatura fatta"; la candidatura sta tra i Colloqui.
+  await page.getByRole('link', { name: 'vedi il job' }).click()
+  await expect(page.getByText('Candidatura fatta').first()).toBeVisible()
+  await page.goto('/applications')
+  await page.getByRole('button', { name: /^Colloquio/ }).click()
+  await expect(page.getByTestId('application-card')).toContainText('Project Manager')
+
+  // Revoca del consenso: i dati sensibili si cancellano.
+  await page.getByTestId('applications-answers-row').click()
+  await page.getByRole('checkbox', { name: 'Acconsento a salvarli e usarli nelle candidature' }).click()
+  await expect(page.getByText('Salvando senza consenso')).toBeVisible()
+  await page.getByTestId('action-bar').getByRole('button', { name: 'Salva' }).click()
+  await expect(page).toHaveURL(/\/applications$/)
+  await page.getByTestId('applications-answers-row').click()
+  await expect(page.getByRole('checkbox', { name: 'Acconsento a salvarli e usarli nelle candidature' })).not.toBeChecked()
+})
+
+test('Executive: "Candidati" dal dettaglio apre la candidatura; swipe a sinistra la rimuove', async ({ page, request, baseURL }) => {
+  await loginSeeded(page, request, baseURL, 'executive')
+  await cardFor(page, 'Backend Developer').getByRole('link', { name: 'Backend Developer' }).click()
+  await page.getByTestId('job-apply').click()
+  await expect(page).toHaveURL(/\/applications\/\d+$/)
+  await expect(page.getByRole('heading', { name: 'Backend Developer', level: 1 })).toBeVisible()
+
+  await page.goto('/applications')
+  const row = page.locator('[data-testid="swipe-row"]', { hasText: 'Backend Developer' })
+  const box = await row.boundingBox()
+  await page.mouse.move(box.x + box.width - 20, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x - 120, box.y + box.height / 2, { steps: 10 })
+  await page.mouse.up()
+  await expect(page.getByRole('status').filter({ hasText: 'Candidatura rimossa' })).toBeVisible()
+  await expect(page.getByTestId('application-card')).toHaveCount(0)
+  // Il job resta tra i Jobs.
+  await page.goto('/list')
+  await expect(cardFor(page, 'Backend Developer')).toBeVisible()
+})

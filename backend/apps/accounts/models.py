@@ -15,6 +15,21 @@ class User(AbstractUser):
     class Plan(models.TextChoices):
         FREE = "free", "Free"
         PRO = "pro", "Pro"
+        # Sprint 90 (SPEC-DELTA A29): tutto il Pro più le Candidature.
+        EXECUTIVE = "executive", "Executive"
+
+    # Piani con le funzioni del Pro (massimali, raccolta automatica, modalità,
+    # lavoro dei desideri…): Pro ed Executive.
+    PRO_TIER_PLANS = (Plan.PRO, Plan.EXECUTIVE)
+
+    @property
+    def has_pro_features(self):
+        return self.plan in self.PRO_TIER_PLANS
+
+    @property
+    def has_applications(self):
+        """Sprint 90 (A29): Candidature solo per Executive."""
+        return self.plan == self.Plan.EXECUTIVE
 
     class InterfaceLanguage(models.TextChoices):
         IT = "it", "Italiano"

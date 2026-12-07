@@ -1,0 +1,42 @@
+import { apiFetch } from './client'
+
+// Candidature (Sprint 90, SPEC-DELTA A29–A33): solo piano Executive.
+export function fetchApplications() {
+  return apiFetch('/api/applications/')
+}
+
+export function fetchApplication(jobId) {
+  return apiFetch(`/api/jobs/${jobId}/application/`)
+}
+
+export function createApplication(jobId) {
+  return apiFetch(`/api/jobs/${jobId}/application/`, { method: 'POST' })
+}
+
+export function deleteApplication(jobId) {
+  return apiFetch(`/api/jobs/${jobId}/application/`, { method: 'DELETE' })
+}
+
+export function setApplicationOutcome(jobId, status) {
+  return apiFetch(`/api/jobs/${jobId}/application/`, { method: 'PATCH', body: { status } })
+}
+
+export function startApplicationCv(jobId) {
+  return apiFetch(`/api/jobs/${jobId}/application/cv/`, { method: 'POST' })
+}
+
+export function skipApplicationCoverLetter(jobId, skipped = true) {
+  return apiFetch(`/api/jobs/${jobId}/application/cover-letter/skip/`, { method: 'POST', body: { skipped } })
+}
+
+export function confirmApplicationSubmitted(jobId) {
+  return apiFetch(`/api/jobs/${jobId}/application/submitted/`, { method: 'POST' })
+}
+
+export function fetchApplicationAnswers() {
+  return apiFetch('/api/application-answers/')
+}
+
+export function saveApplicationAnswers(answers) {
+  return apiFetch('/api/application-answers/', { method: 'PUT', body: answers })
+}

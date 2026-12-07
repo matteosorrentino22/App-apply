@@ -18,6 +18,9 @@ import PrivacyPage from './pages/settings/PrivacyPage'
 import WishPage from './pages/searches/WishPage'
 import TextSizePage from './pages/settings/TextSizePage'
 import ProfilePage from './pages/ProfilePage'
+import ApplicationsPage from './pages/applications/ApplicationsPage'
+import ApplicationPage from './pages/applications/ApplicationPage'
+import AnswersPage from './pages/applications/AnswersPage'
 import LegalPage from './pages/LegalPage'
 import VerifyEmailPage from './pages/VerifyEmailPage'
 import ForgotPasswordPage from './pages/ForgotPasswordPage'
@@ -157,6 +160,31 @@ export default function App() {
                   }
                 />
                 <Route path="/settings/*" element={<Navigate to="/settings" replace />} />
+                {/* Sprint 90 (A29–A33): sezione Candidature (bloccata per Free e Pro). */}
+                <Route
+                  path="/applications"
+                  element={
+                    <ProtectedRoute>
+                      <ApplicationsPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/applications/answers"
+                  element={
+                    <ProtectedRoute>
+                      <AnswersPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/applications/:jobId"
+                  element={
+                    <ProtectedRoute>
+                      <ApplicationPage />
+                    </ProtectedRoute>
+                  }
+                />
                 <Route
                   path="/profile"
                   element={

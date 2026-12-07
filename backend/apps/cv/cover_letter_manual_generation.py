@@ -19,6 +19,8 @@ from .models import CoverLetterDocument
 COVER_LETTER_PLAN_LIMITS = {
     "free": 1,
     "pro": 10,
+    # Sprint 90 (A29): Executive ha i massimali del Pro.
+    "executive": 10,
 }
 
 

@@ -70,6 +70,21 @@ CoverLetterDocument.objects.create(job=job, user=u, html_source="", pdf_file=Con
 print("JOB", job.id)
 `
 
+const APPLICATION_DATA = `
+from apps.jobs.models import Job
+from apps.applications.models import ApplicationAnswers, JobApplication
+job = Job.objects.get(pk=__JOB__)
+u = job.user
+u.plan = "executive"; u.save()
+JobApplication.objects.create(user=u, job=job, status="to_complete")
+other = Job.objects.filter(user=u, external_id="e2e-2").first()
+JobApplication.objects.create(user=u, job=other, status="manual_required")
+ApplicationAnswers.objects.create(user=u, work_authorizations=[{"country": "Repubblica Federale di Germania", "status": "needs_permit"}, {"country": "Italia", "status": "yes"}],
+  visa_sponsorship="no", expected_salary="Tra 55.000 e 65.000 euro lordi annui più variabile", notice_period="Tre mesi di preavviso contrattuale", relocation="maybe",
+  links=["https://www.linkedin.com/in/maria-alessandra-bianchi-fontanarossa-1234567890"], address="Via della Repubblica Federale 123, Castelnuovo di Garfagnana",
+  custom_answers=[{"question": "Perché vuoi lavorare con noi? Raccontaci la tua motivazione in breve", "answer": "Motivazione " * 40}])
+`
+
 let suffix = 0
 async function longDataUser(page, request) {
   suffix += 1
@@ -226,6 +241,37 @@ test('impaginazione: onboarding con esperienza e date', async ({ page, request }
     await page.getByLabel('Data fine').last().fill('2024-06-30')
     await check(page, testInfo, 'onboarding2', all)
   })
+})
+
+// Sprint 90: sezione Candidature (Executive) con dati lunghi: lista,
+// candidatura con le azioni, pacchetto per l'invio, risposte standard, anche
+// con il testo Grande; barra a 5 voci senza voci che escono.
+test('impaginazione: Candidature', async ({ page, request }, testInfo) => {
+  const jobId = await longDataUser(page, request)
+  python(['shell'], APPLICATION_DATA.replace('__JOB__', jobId))
+  const visit = async (all, prefix) => {
+    await page.goto('/applications')
+    await expect(page.getByTestId('application-card').first()).toBeVisible({ timeout: 20000 })
+    await check(page, testInfo, `${prefix}applications`, all)
+    await page.goto(`/applications/${jobId}`)
+    await expect(page.getByTestId('action-send')).toBeVisible({ timeout: 20000 })
+    await check(page, testInfo, `${prefix}application`, all)
+    await page.getByRole('button', { name: 'Prepara l’invio' }).click()
+    await expect(page.getByTestId('application-package').getByText('RAL attesa')).toBeVisible({ timeout: 20000 })
+    await check(page, testInfo, `${prefix}application-package`, all)
+    await page.keyboard.press('Escape')
+    await page.goto('/applications/answers')
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 20000 })
+    await check(page, testInfo, `${prefix}answers`, all)
+  }
+  await eachWidth(page, testInfo, (all) => visit(all, ''))
+  await page.evaluate(() => window.localStorage.setItem('appapply.textSize', 'large'))
+  const all = []
+  for (const width of testInfo.project.name === 'chromium' ? [360] : [null]) {
+    if (width) await page.setViewportSize({ width, height: 800 })
+    await visit(all, 'large-')
+  }
+  expect(all, all.join('\n')).toEqual([])
 })
 
 // Sprint 84 (A20): testo "Grande" (zoom 1,2 su tutta l'app) a 360/390 px e

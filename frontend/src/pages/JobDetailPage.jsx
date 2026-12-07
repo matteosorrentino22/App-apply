@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import {
   Archive,
   ArchiveRestore,
@@ -14,7 +14,6 @@ import {
   MessageSquare,
   MoreHorizontal,
   Send,
-  Sparkles,
   Star,
   X,
 } from 'lucide-react'
@@ -59,6 +58,10 @@ import { applicantsLabel, isLowApplicants } from '../utils/applicants'
 import { formatShortDate } from '../utils/date'
 import { joinInstructions } from '../utils/generationLimits'
 import { jobListHref } from '../utils/jobListUrl'
+import { hasApplications } from '../utils/plan'
+import { useAuth } from '../auth/AuthContext'
+import { createApplication } from '../api/applications'
+import ExecutiveUpsellSheet from '@/components/ExecutiveUpsellSheet'
 
 // Dettaglio job (Sprint 75, redesign: Docs/design/SCREENS.md §2, mockup
 // `detail-*`, `generazione-in-corso`, `undo-application`, `confirm-cost`,
@@ -134,6 +137,10 @@ export default function JobDetailPage() {
   const { id } = useParams()
   const { t, lang } = useLanguage()
   const navigate = useNavigate()
+  const location = useLocation()
+  const { user } = useAuth()
+  const [upsellOpen, setUpsellOpen] = useState(false)
+  const [applying, setApplying] = useState(false)
   const { showToast } = useToast()
   const { confirmCost, costDialog } = useCostConfirm()
   // Costo della prossima richiesta (Sprint 70): pannelli e conferma.
@@ -212,6 +219,17 @@ export default function JobDetailPage() {
       cancelled = true
     }
   }, [id, pending])
+
+  // Dalla candidatura (Sprint 90): "Lo genero e lo modifico" e "Generala"
+  // aprono qui il pannello del CV o della cover letter, una volta sola.
+  const openRequest = location.state?.open
+  useEffect(() => {
+    if (!job || !openRequest) return
+    if (openRequest === 'cv') setGapSheetOpen(true)
+    if (openRequest === 'cover_letter') openCoverLetter()
+    navigate(location.pathname, { replace: true, state: null })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [job, openRequest])
 
   // Gli URL di download di CV e cover letter sono firmati e scadono dopo
   // un'ora (Sprint 66): con la pagina aperta a lungo, o ripresa dopo ore
@@ -382,6 +400,24 @@ export default function JobDetailPage() {
       showToast(t('jobs.unarchivedToast'))
     } catch {
       showToast(t('common.genericError'))
+    }
+  }
+
+  // Sprint 90 (A30): "Candidati" mette il job tra le candidature (o apre
+  // quella che c'è già) e porta alle sue azioni; Free e Pro vedono l'invito
+  // a Executive.
+  async function handleApply() {
+    if (!hasApplications(user)) {
+      setUpsellOpen(true)
+      return
+    }
+    setApplying(true)
+    try {
+      await createApplication(id)
+      navigate(`/applications/${id}`)
+    } catch {
+      showToast(t('applications.applyFailed'))
+      setApplying(false)
     }
   }
 
@@ -593,21 +629,33 @@ export default function JobDetailPage() {
             <X className="h-5 w-5" aria-hidden="true" />
             {t('jobs.undoApplication')}
           </Button>
-        ) : hasCv ? (
-          <Button size="lg" disabled={marking} onClick={handleMarkApplicationDone}>
-            <Check className="h-5 w-5" aria-hidden="true" />
-            {t('jobs.markApplicationDone')}
-          </Button>
         ) : (
-          <SplitButton
-            icon={Sparkles}
-            onClick={() => setGapSheetOpen(true)}
-            disabled={cvBusy}
-            menuLabel={t('jobs.generateMenuLabel')}
-            items={generateMenuItems}
-          >
-            {cvBusy ? t('jobs.generating') : t('jobs.generateCv')}
-          </SplitButton>
+          // Sprint 90 (mockup `detail-candidati`): accanto all'azione di
+          // prima, in secondario, il pulsante principale "Candidati".
+          <div className="flex gap-2.5">
+            <div className="min-w-0 flex-1">
+              {hasCv ? (
+                <Button variant="secondary" size="lg" className="w-full px-3" disabled={marking} onClick={handleMarkApplicationDone}>
+                  <Check className="h-5 w-5" aria-hidden="true" />
+                  {t('jobs.markApplicationDone')}
+                </Button>
+              ) : (
+                <SplitButton
+                  variant="secondary"
+                  onClick={() => setGapSheetOpen(true)}
+                  disabled={cvBusy}
+                  menuLabel={t('jobs.generateMenuLabel')}
+                  items={generateMenuItems}
+                >
+                  {cvBusy ? t('jobs.generating') : t('jobs.generateCv')}
+                </SplitButton>
+              )}
+            </div>
+            <Button size="lg" className="min-w-0 flex-1 px-3" disabled={applying} onClick={handleApply} data-testid="job-apply">
+              <Send className="h-5 w-5" aria-hidden="true" />
+              {t('applications.apply')}
+            </Button>
+          </div>
         )}
       </ActionBar>
 
@@ -665,6 +713,7 @@ export default function JobDetailPage() {
         </ModalContent>
       </Modal>
 
+      <ExecutiveUpsellSheet open={upsellOpen} onOpenChange={setUpsellOpen} />
       <GenerationModal kind={generating} />
       {costDialog}
     </div>

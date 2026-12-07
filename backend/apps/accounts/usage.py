@@ -21,7 +21,7 @@ from apps.profiles.views import CV_IMPORT_DAILY_LIMIT
 def _actions(user):
     # (chiave, contatore di DailyQuota, massimale, prezzo oltre il massimale
     # o None se non c'è estensione a credito, disponibile sul piano)
-    is_pro = user.plan == "pro"
+    is_pro = user.has_pro_features
     return [
         ("cv", "manual_cv_count", MANUAL_CV_PLAN_LIMITS[user.plan], settings.PRICE_MANUAL_CV_EXTRA, True),
         (

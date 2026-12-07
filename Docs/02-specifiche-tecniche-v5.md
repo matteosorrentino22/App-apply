@@ -1,7 +1,7 @@
 # Specifiche Tecniche — App di ricerca lavoro e generazione CV
 
 > **Documento:** 02 — Specifiche tecniche
-> **Versione:** 5 — descrizione **as-is al 2026-11-14** (Sprint 66 sicurezza, Sprint 67 privacy e GDPR, Sprint 68 lista job, scoring e raccolta, Sprint 69 generazione, editor e chat, Sprint 70 account, profilo, notifiche e frontend, Sprint 71 testi del backend in it/en, Sprint 72 fondamenta, Sprint 73 navigazione, Sprint 74 lista Jobs, Sprint 75 dettaglio job e Sprint 76 editor, Sprint 79 accesso e onboarding, Sprint 80 rifinitura, Sprint 81 correzioni dopo la prova su iPhone, Sprint 82 anteprima PDF su mobile, attività come chip, stipendio e contratto, Sprint 83 anteprima PDF su iPhone e Android, Sprint 84 ricerche su più città, modalità di lavoro, lavoro dei desideri e dimensione del testo, Sprint 85 Admin delle ricerche, Sprint 86 massimali delle ricerche configurabili, Sprint 87 sezione Ricerche, ricerche compatte, screening e tetti, scoring in due tempi, weekend e novità, Sprint 88 weekend compatto e prima raccolta nel weekend e Sprint 78 profilo e impostazioni del redesign UI, Sprint 77 raccolta automatica Pro)
+> **Versione:** 5 — descrizione **as-is al 2026-11-14** (Sprint 66 sicurezza, Sprint 67 privacy e GDPR, Sprint 68 lista job, scoring e raccolta, Sprint 69 generazione, editor e chat, Sprint 70 account, profilo, notifiche e frontend, Sprint 71 testi del backend in it/en, Sprint 72 fondamenta, Sprint 73 navigazione, Sprint 74 lista Jobs, Sprint 75 dettaglio job e Sprint 76 editor, Sprint 79 accesso e onboarding, Sprint 80 rifinitura, Sprint 81 correzioni dopo la prova su iPhone, Sprint 82 anteprima PDF su mobile, attività come chip, stipendio e contratto, Sprint 83 anteprima PDF su iPhone e Android, Sprint 84 ricerche su più città, modalità di lavoro, lavoro dei desideri e dimensione del testo, Sprint 85 Admin delle ricerche, Sprint 86 massimali delle ricerche configurabili, Sprint 87 sezione Ricerche, ricerche compatte, screening e tetti, scoring in due tempi, weekend e novità, Sprint 88 weekend compatto e prima raccolta nel weekend, Sprint 90 piano Executive e Candidature in fase manuale e Sprint 78 profilo e impostazioni del redesign UI, Sprint 77 raccolta automatica Pro)
 > **Stato:** documento vivo, va aggiornato nello stesso commit di ogni sprint che cambia il comportamento (regola in `CLAUDE.md`, "Workflow sprint")
 > **Ambito:** *come* è costruita l'applicazione: architettura, stack, modello dati, flussi, generazione dei documenti, deploy, amministrazione, API, test, limiti tecnici. Il *cosa* è in `Docs/01-specifiche-funzionali-v6.md`. Le regole di contenuto e impaginazione del CV sono in `Docs/03-specifiche-funzionali-contenuto-cv-v5.md`, che per quei temi prevale su questo documento. Procedure operative, variabili d'ambiente e runbook: `DEPLOY.md`.
 >
@@ -201,8 +201,9 @@ Celery con broker e result backend Redis (`CELERY_BROKER_URL`, `CELERY_RESULT_BA
 | `apps.common.tasks.backup_database` | crontab 03:30 Europe/Rome (`common/0001_schedule_backup`) |
 | `apps.common.tasks.add` | nessuna; task di prova |
 | `apps.accounts.tasks.send_service_email` | nessuna; accodato dalle view dell'account (Sprint 67, §5.14) |
+| `apps.cv.tasks.generate_cv_in_background` | nessuna; accodato da "Generalo tu" di una candidatura (Sprint 90, §5.22) |
 
-Le pianificazioni sono righe di `django_celery_beat` modificabili da Admin. Le azioni dell'utente **non** passano da Celery, salvo l'invio delle email di servizio (§2.2). Nei test `CELERY_TASK_ALWAYS_EAGER = True`: i task girano in linea, senza Redis.
+Le pianificazioni sono righe di `django_celery_beat` modificabili da Admin. Le azioni dell'utente **non** passano da Celery, salvo l'invio delle email di servizio (§2.2), la prima raccolta nel weekend (Sprint 88) e, dallo Sprint 90, il CV "Generalo tu" delle candidature (§5.22). Nei test `CELERY_TASK_ALWAYS_EAGER = True`: i task girano in linea, senza Redis.
 
 ### 3.3 Frontend — React come PWA
 
@@ -332,7 +333,7 @@ Estende `AbstractUser` (quindi anche `username`, `password`, `first_name`, `last
 |---|---|---|
 | `email` | Email, unica | Identificativo di login (lo `username` è valorizzato uguale); dallo Sprint 70 modificabile solo con il flusso di conferma di §5.19, che aggiorna anche `username` |
 | `first_name`, `last_name` | testo | Nome mostrato su CV, cover letter, firma dei messaggi e nei nomi file; se mancano si usa l'email di login |
-| `plan` | `free` \| `pro` (default `free`) | Piano; modificabile solo da Admin. Il passaggio Pro→Free disattiva tutte le ricerche (segnale in `apps/searches/signals.py`) |
+| `plan` | `free` \| `pro` \| `executive` (default `free`; `executive` dallo Sprint 90) | Piano; modificabile solo da Admin. Executive ha tutto ciò che ha Pro (`PRO_TIER_PLANS`, property `has_pro_features`) più le Candidature (`has_applications`, §4.17). Il passaggio da Pro o Executive a Free disattiva tutte le ricerche (segnale in `apps/searches/signals.py`) |
 | `timezone` | testo, default `Europe/Rome` | Fuso dell'orario della raccolta automatica (Sprint 77; prima della notifica delle 10:00), di "oggi" della lista e delle statistiche. Dallo Sprint 70 impostabile in Impostazioni e in onboarding (`PATCH /api/accounts/me/`, solo con un nome IANA valido) e inizializzato in registrazione con il fuso del browser (un nome non valido è ignorato e resta il default) |
 | `interface_language` | `it` \| `en` (default `it`) | Lingua dell'interfaccia; dal backend usata solo per la lingua delle email di servizio (Sprint 67; in registrazione arriva dalla PWA) |
 | `cv_language_mode` | `english` \| `job_language` (default `job_language`) | Lingua di CV, cover letter e messaggi |
@@ -569,9 +570,42 @@ Il frontend ricarica il dettaglio del job ogni 20 minuti e quando la pagina torn
 Registro delle accettazioni (`apps/accounts/models.py`): `user` (FK, `related_name="legal_acceptances"`, cascata), `document` (`privacy` | `terms` | `age`), `version` (20), `accepted_at` (default now); ordinamento per `accepted_at, id`.
 
 - **Solo inserimenti**: `save()` solleva `ValueError` su una riga già esistente; una nuova versione aggiunge righe e quelle vecchie restano come storico (si cancellano solo con l'account). In Admin è in sola lettura, senza aggiunta né modifica.
-- **Versioni correnti** come costanti in `apps/accounts/legal.py`: `PRIVACY_VERSION = "1.1"` e `PRIVACY_DATE = "2026-11-15"` (Sprint 77: raccolta automatica e notifica di fine raccolta), `TERMS_VERSION = "1.0"` e `TERMS_DATE = "2026-11-14"` (data di entrata in vigore mostrata nelle pagine), `MIN_AGE = 16`; la versione della dichiarazione d'età è l'età minima stessa (`AGE_VERSION = "16"`), così un cambio del requisito richiede una nuova dichiarazione.
+- **Versioni correnti** come costanti in `apps/accounts/legal.py`: `PRIVACY_VERSION = "1.3"` e `PRIVACY_DATE = "2026-12-06"` (Sprint 90: risposte standard delle candidature e dati sensibili con consenso separato; 1.2 del 2026-11-17 con lo Sprint 84, 1.1 del 2026-11-15 con lo Sprint 77), `TERMS_VERSION = "1.0"` e `TERMS_DATE = "2026-11-14"` (data di entrata in vigore mostrata nelle pagine), `MIN_AGE = 16`; la versione della dichiarazione d'età è l'età minima stessa (`AGE_VERSION = "16"`), così un cambio del requisito richiede una nuova dichiarazione.
 - `missing_acceptances(user)`: documenti di cui manca la coppia (documento, versione corrente), calcolato con una query e memorizzato sull'oggetto `user` per la durata della richiesta. `record_acceptances(user, documents=None)`: `bulk_create` delle versioni correnti (tutte o solo quelle indicate). `public_legal_info()`: versioni, date, età minima e dati del titolare (`LEGAL_CONTROLLER_NAME`, `_ADDRESS`, `_EMAIL`, con `complete` vero se ci sono nome ed email).
 - Cambiare un testo in modo sostanziale = nuovo numero di versione e data in `legal.py` (e nei testi in `frontend/src/legal/` e `Docs/legal/`): tutti gli utenti rivedono la schermata di accettazione al primo accesso.
+
+### 4.17 `ApplicationAnswers` e `JobApplication` (candidature, Sprint 90)
+
+App Django `apps/applications` (SPEC-DELTA A29–A31, A33), usata solo dal piano **Executive** (`User.has_applications`).
+
+**`ApplicationAnswers`** — risposte standard, una per utente (`OneToOne` `user`, `related_name="application_answers"`, cascata):
+
+| Campo | Tipo | Note |
+|---|---|---|
+| `work_authorizations` | JSON, lista di `{country (100), status: yes \| no \| needs_permit}` | Al massimo 10 (`MAX_WORK_AUTHORIZATIONS`) |
+| `visa_sponsorship`, `future_selections_consent` | `""` \| `yes` \| `no` | |
+| `expected_salary`, `current_salary`, `notice_period` | testo (80) | |
+| `relocation` | `""` \| `yes` \| `no` \| `maybe` | |
+| `travel` (40), `preferred_work_mode` (10), `address` (255), `driving_license` (60), `how_heard` (100, default `LinkedIn`) | testo | Valori di `travel` e `preferred_work_mode` decisi dalla PWA (`none`/`up_to_25`/`up_to_50`/`over_50`; `any`/`remote`/`hybrid`/`onsite`) |
+| `links` | JSON, lista di URL (300) | Al massimo 5 |
+| `custom_answers` | JSON, lista di `{question (300), answer (1000)}` | Al massimo 50 |
+| `sensitive_consent_at` | datetime, null | Consenso esplicito separato ai dati sensibili |
+| `protected_category` (`""` \| `yes` \| `no`), `eeo_gender`, `eeo_ethnicity`, `eeo_disability`, `eeo_veteran` (60) | testo | **Dati sensibili** (`SENSITIVE_FIELDS`): vuoti = "Preferisco non rispondere". Il serializer li salva solo con `sensitive_consent: true` e li svuota (con `sensitive_consent_at = null`) se il consenso è `false` o non è mai stato dato |
+| `updated_at` | auto | |
+
+`is_complete` (property): ci sono `work_authorizations`, `visa_sponsorship`, `expected_salary`, `notice_period`, `relocation`. Le risposte non vanno a nessun prompt AI né a terzi.
+
+**`JobApplication`** — una candidatura per job (`job` `OneToOne`, `related_name="application"`: la guardia contro i doppioni è il vincolo stesso; `user` FK, `related_name="job_applications"`; entrambi in cascata):
+
+| Campo | Valori | Note |
+|---|---|---|
+| `status` | `to_complete` \| `manual_required` \| `submitted` \| `interview` \| `offer` \| `rejected` | Stati della **candidatura**, distinti dai tre stati del job (vincolo di `CLAUDE.md` invariato). `SENT_STATUSES` = gli ultimi quattro |
+| `origin` | `applications` (swipe o "Candidati") \| `manual_mark` ("Segna candidatura fatta" dal dettaglio o migrazione) | Decide cosa fa "Annulla candidatura" (§5.22) |
+| `cover_letter_skipped` | bool | "Salta" della cover letter |
+| `submitted_at` | datetime, null | Data di invio (per la migrazione: `Job.date_application_done`) |
+| `created_at`, `updated_at` | auto | Ordinamento `-updated_at` |
+
+Migrazioni `applications/0001_initial` e `0002_submitted_from_application_done` (crea una candidatura `submitted`, `origin = manual_mark`, per ogni job già `application_done`; idempotente; all'indietro toglie le `manual_mark`). Dallo stesso sprint: `User.plan` accetta `executive` (`accounts/0015`), `Job.apply_type` (`""` \| `external` \| `easy_apply`, dal campo `applyType` della fonte, `jobs/0026`; vuoto per i job raccolti prima, importati o manuali).
 
 ---
 
@@ -821,7 +855,7 @@ I link sono costruiti da `PUBLIC_BASE_URL` (default `https://$DOMAIN`, in svilup
 
 1. `DeleteAccountSerializer` verifica la password (400 `password` se errata) e `confirm is True` (400 altrimenti).
 2. Si salvano email e lingua dell'utente, che servono per l'email di conferma dopo la cancellazione.
-3. `delete_account(user)` (`apps/accounts/account_data.py`): `user.delete()` in una transazione. La cascata elimina profilo e sezioni, ricerche, job, CV, cover letter, bozze e chat, messaggi di networking, filtri preferiti, `DailyQuota`, `AuthToken` (tutti i dispositivi disconnessi), `PushSubscription` e `LegalAcceptance`.
+3. `delete_account(user)` (`apps/accounts/account_data.py`): `user.delete()` in una transazione. La cascata elimina profilo e sezioni, ricerche, job, CV, cover letter, bozze e chat, messaggi di networking, filtri preferiti, `DailyQuota`, `AuthToken` (tutti i dispositivi disconnessi), `PushSubscription`, `LegalAcceptance` e, dallo Sprint 90, `ApplicationAnswers` e `JobApplication`.
 4. I segnali di `apps/accounts/signals.py` fanno la pulizia che la cascata non fa: `pre_delete` di `User` svuota `message` dei `RunLog` dell'utente e dei suoi job (le righe restano, con `user`/`job` a NULL per `SET_NULL`, come statistiche tecniche: il messaggio è il testo di un'eccezione e può contenere testo derivato dalle richieste); `post_delete` di `CVDocument`, `CoverLetterDocument` e `Profile` registra con `transaction.on_commit` la cancellazione del PDF o della foto su disco (un errore di file è solo registrato nel log). Valgono anche per una cancellazione da Django Admin o dalla shell.
 5. Email `account_deleted` all'indirizzo salvato (solo con l'endpoint dell'utente, non dall'Admin); risposta **204**.
 
@@ -836,7 +870,7 @@ Due passi, come per i PDF dello Sprint 66, perché un semplice link funziona anc
 
 Contenuto dello ZIP:
 - `README.txt`: spiegazione in italiano e in inglese;
-- `dati.json`: `exported_at`, `account` (campi dell'`User` rilevanti per l'utente, comprese preferenze, credito, timestamp di attività e notifica), `legal_acceptances` (storico completo), `profile` (con `experiences`, `educations`, `skills`, `certifications`, `languages` e `photo_file`), `saved_searches`, `jobs`, `cv_documents`, `cv_drafts`, `cover_letter_documents`, `cover_letter_drafts`, `referral_messages`, `job_filter_presets`, `daily_quotas`, `sessions` (`AuthToken`), `push_subscriptions`, `run_logs`; ogni documento ha un campo `file` con il percorso nell'archivio;
+- `dati.json`: `exported_at`, `account` (campi dell'`User` rilevanti per l'utente, comprese preferenze, credito, timestamp di attività e notifica), `legal_acceptances` (storico completo), `profile` (con `experiences`, `educations`, `skills`, `certifications`, `languages` e `photo_file`), `saved_searches`, `jobs`, `cv_documents`, `cv_drafts`, `cover_letter_documents`, `cover_letter_drafts`, `referral_messages`, `job_filter_presets`, `daily_quotas`, `sessions` (`AuthToken`), `push_subscriptions`, `run_logs` e, dallo Sprint 90, `application_answers` (compresi i dati sensibili e la data del consenso) e `job_applications`; ogni documento ha un campo `file` con il percorso nell'archivio;
 - `files/`: `foto.<ext>`, `cv/cv_job<job>_<id>.pdf`, `cover_letter/cover_letter_job<job>_<id>.pdf` (un file mancante su disco è saltato con un warning).
 
 Esclusi: hash della password (non è tra i campi esportati), `key_hash` dei token, chiavi `p256dh`/`auth` delle sottoscrizioni push, `html_source` dei documenti (il PDF è già incluso), dati di altri utenti.
@@ -884,6 +918,17 @@ Ogni testo che il backend restituisce all'utente esiste in italiano e in inglese
 - **Messaggi standard di Django e DRF** (campo obbligatorio, lunghezza massima, scelta non valida, password troppo simile o comune, credenziali mancanti, non trovato) usano le traduzioni incluse nei due pacchetti: in italiano e in inglese senza voci nel nostro `.po`. Fa eccezione il 429, il cui testo italiano di DRF è tradotto a metà ("La richiesta è stata limitata (throttled). Expected available in N seconds."): `apps.common.exceptions.api_exception_handler` (`EXCEPTION_HANDLER`) lo sostituisce con "Troppe richieste: riprova tra N secondi/minuti/ore." / "Too many requests: please try again in N seconds/minutes/hours." (header `Retry-After` invariato).
 - **Non tradotti, per scelta:** prompt e istruzioni inviati al modello AI, testi generati dall'AI (motivazioni, CV, cover letter, messaggi, risposte della chat), log tecnici, messaggi dei `RunLog`, Django Admin (etichette, azioni, messaggi), comandi di gestione, nomi dei file scaricati, chiavi del JSON dell'export (il `README.txt` dell'export è già bilingue), etichette fisse dei documenti (seguono la lingua del documento, §6.2).
 - **Testi già salvati.** Le motivazioni con il prefisso del cap salvate prima dello Sprint 71 restano in italiano.
+
+### 5.22 Candidature (Sprint 90)
+
+Servizi in `apps/applications/services.py`, view in `views.py` (403 `{"code": "executive_required"}` per Free e Pro, tranne `DELETE`):
+- **Creazione** (`create_application`, swipe a destra o "Candidati"): `select_for_update` sul job; se la candidatura esiste la restituisce (`created: false` nella risposta, la PWA non offre Annulla). Stato iniziale `submitted` se il job è già `application_done`, `manual_required` se `apply_type = easy_apply`, altrimenti `to_complete`.
+- **Azioni** (`actions()`, calcolate a ogni lettura, non salvate): `answers` (risposte complete), `cv` (c'è un `CVDocument` e la guardia del CV non è attiva; `generating` se è attiva), `cover_letter` (c'è un documento o `cover_letter_skipped`), `send` (stato inviato). `pending_actions` conta le non fatte, escluso il CV in generazione. `manual_reason`: `easy_apply` o `no_agent` (nello Sprint 90 non c'è l'agente: tutte le candidature si inviano a mano).
+- **CV in background** ("Generalo tu"): `start_background_cv_generation(job)` in `apps/cv/manual_generation.py` usa la stessa guardia e la stessa riserva della generazione sincrona (`_guard_and_reserve`, §5.2) **nella richiesta**, poi accoda il task Celery `apps.cv.tasks.generate_cv_in_background(job_id, charge_mode)`: quota o credito si scalano una volta sola, anche se l'utente esce dalla pagina. Il task esegue `_generate_and_finish` (stesso corpo della sincrona: successo → stato `cv_generated` e guardia spenta; errore → riserva restituita, `RunLog` FAILURE, guardia spenta). Se l'accodamento fallisce (coda non raggiungibile) riserva restituita, guardia spenta e 409. Lo stato "In generazione" è la guardia `cv_generation_in_progress` (stantia dopo 35 minuti, §4.4); la PWA ricarica la candidatura ogni 10 secondi finché è attiva.
+- **Invio** (`confirm_submitted`, "Sì, inviata"): `mark_application_done(job)` (se il job non lo era già) e candidatura `submitted` con `submitted_at`. **Esito** (`set_outcome`): solo tra gli stati inviati, altrimenti 409.
+- **Collegamento con "Candidatura fatta"** (`apps/jobs/application.py`): `mark_application_done` chiama `on_application_marked` (crea una candidatura `submitted`/`manual_mark` o porta a `submitted` quella esistente), per tutti i piani; l'annullamento chiama `on_application_undone` (elimina una `manual_mark`, riporta una `applications` a `to_complete` o `manual_required`).
+- **Rimozione** (swipe a sinistra, Annulla): elimina la candidatura; il job e i suoi documenti restano.
+- **Piano Executive** (`User.Plan.EXECUTIVE`): `User.PRO_TIER_PLANS = (pro, executive)` e `has_pro_features` sostituiscono i controlli `plan == "pro"` (massimali, ricerche, raccolta automatica, modalità, lavoro dei desideri, import); `SEARCH_LIMITS["executive"]` è una copia di quelli Pro. Il segnale del downgrade spegne le ricerche solo passando a Free.
 
 ---
 
@@ -1073,6 +1118,8 @@ L'amministratore gestisce piani e credito **solo dal Django Admin** (`/admin/`),
 | `PushSubscription` | Lista con utente, endpoint, data |
 | `AuthToken` | Sprint 66: lista in sola lettura con utente, creazione, ultimo uso, user agent; nessuna aggiunta; eliminare una riga disconnette quel dispositivo |
 | `LegalAcceptance` | Sprint 67: registro in sola lettura (utente, documento, versione, data); nessuna aggiunta né modifica |
+| `JobApplication` | Sprint 90: lista con job, utente, stato, origine, data di invio; filtri per stato e origine |
+| `ApplicationAnswers` | Sprint 90: lista con utente, data e "Consenso dati sensibili" (nessun dato sensibile in lista) |
 
 Registrati automaticamente dalle librerie: sito e account social di allauth, PeriodicTask e pianificazioni di `django_celery_beat` (da qui si modificano gli orari dei task).
 
@@ -1271,6 +1318,19 @@ Campi di `JobSerializer`: `id, title, company, location, description, apply_url,
 | GET | `/api/jobs/<id>/referral-messages/` | Storico messaggi del job, dal più recente | 200 lista |
 | GET | `/api/referral-message-instructions/` | Ultime 20 voci distinte (scomposte e deduplicate, §5.10) | 200 `{instructions}` |
 
+### 12.5 Candidature (Sprint 90, solo Executive)
+
+Per Free e Pro tutti gli endpoint tranne `DELETE` rispondono **403** `{"detail", "code": "executive_required"}`. `<id>` è l'id del **job**.
+
+| Metodo | Path | Scopo | Risposte rilevanti |
+|---|---|---|---|
+| GET, PUT | `/api/application-answers/` | Risposte standard (§4.17). PUT parziale; `sensitive_consent` (sola scrittura) decide se i dati sensibili si salvano; in risposta `has_sensitive_consent` e `is_complete` | 200; 400 validazione (limiti di lunghezza e di numero, URL) |
+| GET | `/api/applications/` | `{answers_complete, applications: [JobApplication]}` | 200 |
+| GET, POST, PATCH, DELETE | `/api/jobs/<id>/application/` | GET candidatura con `job` (`JobSerializer`), `status`, `origin`, `cover_letter_skipped`, `submitted_at`, `actions`, `pending_actions`, `manual_reason`; POST crea (swipe/"Candidati"), con `created`; PATCH `{status}` esito tra `submitted`/`interview`/`offer`/`rejected`; DELETE rimuove | POST 201 (nuova) o 200 (esistente); PATCH 409 se non ancora inviata, 400 stato non valido; DELETE 204; 404 |
+| POST | `/api/jobs/<id>/application/cv/` | "Generalo tu": CV in background (§5.22) | 202 candidatura aggiornata; 409 generazione già in corso, profilo incompleto, saldo insufficiente o coda non raggiungibile |
+| POST | `/api/jobs/<id>/application/cover-letter/skip/` | `{skipped: true \| false}` | 200 |
+| POST | `/api/jobs/<id>/application/submitted/` | "Sì, inviata": candidatura `submitted` e job `application_done` | 200 |
+
 ### 12.4 Altri URL serviti dal backend
 
 | Path | Scopo |
@@ -1286,7 +1346,7 @@ Campi di `JobSerializer`: `id, title, company, location, description, apply_url,
 
 ### 13.1 Suite backend
 
-550 test Django (`python manage.py test`; 299 allo Sprint 66, 345 con lo Sprint 67, 386 con lo Sprint 68, 415 con lo Sprint 69, 448 con lo Sprint 70, 465 con lo Sprint 71, 488 con lo Sprint 77, 528 con lo Sprint 84, 530 con lo Sprint 85, 535 con lo Sprint 86, 544 con lo Sprint 87), **tutti verdi il 2026-12-05 (Sprint 88)** se lanciati con `DJANGO_DEBUG=true` (con la configurazione di produzione `DEBUG=false` il redirect HTTPS fa rispondere 301 al test client e ~60 test falliscono senza regressioni reali: procedura in `DEPLOY.md` §4.4). Il database di test è separato. Le chiamate esterne (Bedrock, Apify, LinkedIn, Nominatim, Web Push, S3, `pg_dump`/`pg_restore`) sono sempre simulate con mock; le email usano il backend locmem e i task Celery girano in linea (`CELERY_TASK_ALWAYS_EAGER`). Nei test sono spenti il gate delle accettazioni (`LEGAL_GATE_ENABLED`), l'invio email e il codice di invito del `.env`, riaccesi con `override_settings` nei test dedicati (§3.7, §5.14).
+569 test Django (`python manage.py test`; 299 allo Sprint 66, 345 con lo Sprint 67, 386 con lo Sprint 68, 415 con lo Sprint 69, 448 con lo Sprint 70, 465 con lo Sprint 71, 488 con lo Sprint 77, 528 con lo Sprint 84, 530 con lo Sprint 85, 535 con lo Sprint 86, 544 con lo Sprint 87, 550 con lo Sprint 88, 556 con lo Sprint 89), **tutti verdi il 2026-12-07 (Sprint 90)** se lanciati con `DJANGO_DEBUG=true` (con la configurazione di produzione `DEBUG=false` il redirect HTTPS fa rispondere 301 al test client e ~60 test falliscono senza regressioni reali: procedura in `DEPLOY.md` §4.4). Il database di test è separato. Le chiamate esterne (Bedrock, Apify, LinkedIn, Nominatim, Web Push, S3, `pg_dump`/`pg_restore`) sono sempre simulate con mock; le email usano il backend locmem e i task Celery girano in linea (`CELERY_TASK_ALWAYS_EAGER`). Nei test sono spenti il gate delle accettazioni (`LEGAL_GATE_ENABLED`), l'invio email e il codice di invito del `.env`, riaccesi con `override_settings` nei test dedicati (§3.7, §5.14).
 
 | File | Test | Cosa copre |
 |---|---|---|
@@ -1317,6 +1377,7 @@ Campi di `JobSerializer`: `id, title, company, location, description, apply_url,
 | `apps/searches/test_sprint87.py` | 20 | Sprint 87: API delle ricerche compatte (elementi senza doppioni, nome, tutto il paese, limiti Pro e Free, `search-limits`), payload della fonte per ricerca (località, raggio, solo paese, `companyInclude`, tetti, finestra di 24 ore anche il lunedì, strategie alternative `per_item` e `location`, livello ed anni dell'offerta), regole dello screening (chiave dei doppioni, soglie di seniority, anni del profilo), raccolta con doppioni, seniority, ordine azienda/pre-punteggio e tetti (anche del desiderio, conteggi e token nel RunLog), scoring in due tempi (sotto 6 dettagli all'apertura una volta sola, limite 429, errore AI 502, descrizione accorciata, blocco in cache), weekend (manuale 409, automatica saltata, `usage`), migrazione 0006 (unione Pro, 5 attive, tutto il paese, job e filtri ricollegati, Free spente, desiderio unico), pop-up delle novità, desiderio in più alle 5 attive |
 | `apps/searches/test_sprint86.py` | 3 | Sprint 86 (aggiornato allo Sprint 87): con `SEARCH_LIMITS` cambiati ricerche salvate, attive, città e attivazione oltre il limite rispettano i nuovi valori; lettura delle variabili (vuoto = predefinito, valori non validi → `ImproperlyConfigured`) |
 | `apps/searches/test_geo.py` | 4 | Proxy di autocomplete città (con una LocMemCache: nei test la cache di default è una DummyCache) |
+| `apps/applications/tests.py` | 13 | Sprint 90: Executive con le funzioni Pro e le Candidature, Free e Pro bloccati (403), downgrade da Executive; creazione idempotente con `created`, azioni e `pending_actions`, Easy Apply "Da fare a mano", rimozione che lascia il job; invio (job `application_done`) ed esiti; "Candidatura fatta" dal dettaglio e annullamento; dati sensibili solo con consenso e cancellati alla revoca; limiti, export e cancellazione con l'account; CV in background (riserva una volta sola, seconda richiesta 409, task riuscito, errore e coda non raggiungibile con restituzione); migrazione dei job già `application_done` |
 
 Prima di chiudere uno sprint che tocca i modelli va eseguito anche `makemigrations --check`; dallo Sprint 66 anche `check --deploy` con `DEBUG=false` (nessun problema segnalato: i warning su HSTS `includeSubDomains`/`preload` sono silenziati per scelta).
 
@@ -1334,6 +1395,7 @@ In `frontend/e2e/` (`npm run test:e2e`, configurazione `playwright.config.js`, b
 - Dallo Sprint 84: `auth-onboarding.spec.js` sceglie il paese dall'elenco e una città nel passo 3; `account.spec.js` ricerca Pro con più città (chip, rimozione) e modalità, "Città attive" e "N città attive su 50", Free con città unica e modalità e desiderio bloccati, Pro con un desiderio preparato via `manage.py shell` (keyword mai mostrate, interruttore, ricerca nascosta assente), dimensione del testo (zoom 1,2 dopo il ricaricamento, nessuno scorrimento laterale, ritorno a Normale); `job-list.spec.js` filtro Modalità (OR, job senza modalità esclusi), chip "Lavoro dei desideri" primo del gruppo Ricerca, badge su card e dettaglio, chip della modalità (seed con modalità e un job Desiderio); `layout.spec.js` giro in Grande a 360/390 px e sugli iPhone emulati (lista, filtri, dettaglio, impostazioni, ricerche, desiderio, dimensione del testo, profilo, nuova ricerca) e le due pagine nuove nel giro delle Impostazioni; l'helper confronta lo spazio in fondo nelle stesse unità anche con lo zoom.
 - Dallo Sprint 87: barra a 4 voci (`job-list.spec.js`); sezione Ricerche (`account.spec.js`: ricerca Free con "Nuova" disattivato dopo la prima, "1 di 1", invito al Pro; ricerca Pro con nome, più ruoli a chip, città, modalità, tetto nel pannello e sulla card, "Tutto il paese"; avviso oltre 5 attive; Free con ruolo unico, tutto il paese e modalità bloccati; vecchio indirizzo reindirizzato; raccolta automatica "Dal lunedì al venerdì"; pop-up delle novità con "Non mostrare più"); weekend simulato nella risposta dei consumi ("Raccogli" disattivato, messaggio e ultima raccolta) e dettaglio sotto 6 con corrispondenze e gap preparati all'apertura (`job-list.spec.js`); onboarding con la città aggiunta con Invio. Lo stack di prova gira con `COLLECTION_WEEKEND_PAUSE=false`.
 - Dallo Sprint 88: riquadro del weekend compatto e senza titolo, prima raccolta simulata nei consumi (riquadro con l'attesa, poi la lista dopo il controllo dei 15 secondi), nessun riquadro del tetto giornaliero nella sezione Ricerche e "Più job a ogni raccolta" nell'invito, chiamata `first-collection` a fine onboarding.
+- Dallo Sprint 90: `applications.spec.js` (Free: swipe a destra e "Candidati" aprono l'invito a Executive, sezione bloccata, "Scopri Executive" verso le Impostazioni; Executive: swipe a destra con avviso "4 azioni da fare" e Annulla, secondo swipe senza doppioni, lista e card, "Salta" della cover letter, risposte standard con i dati sensibili solo dopo il consenso, pacchetto con le risposte da copiare, "Hai inviato la candidatura?" → Inviata, esito Colloquio, job "Candidatura fatta", filtro Colloquio, revoca del consenso; "Candidati" dal dettaglio e swipe a sinistra che rimuove); `layout.spec.js` con lista, candidatura, pacchetto e risposte standard (anche con il testo Grande); `account.spec.js` barra a 5 voci nell'ordine Jobs · Candidature · Ricerche · Profilo · Impostazioni.
 - `push-subscription.spec.js`: sottoscrizione push verificata lato backend (endpoint finto su `fcm.googleapis.com`, per passare l'allowlist dello Sprint 66).
 - `editor.spec.js` (Sprint 76): crea nel DB di prova, con `manage.py shell` (stesso `.venv/bin/python` del seed), un job con un CV e una cover letter modificabili (`content_json`), competenze del profilo e, dove serve, una cronologia della chat con una proposta o un CV più recente. Verifica: a 390 px barra azione al posto della barra di tab, fisarmoniche con riassunto, interruttore "Mostra nel CV", "Aggiungi punto", salvataggio, anteprima (iframe o avviso), nessuna larghezza in eccesso; assistente in pannello dal basso con prezzo e saldo dell'API, avviso AI, chip del contesto, proposta accettata applicata al sommario e decisione conservata riaprendo; credito insufficiente con campo e invio disattivati; "bozza superata" con Riparti / Continua; a 1280 px cover letter con la chat in colonna larga 400 px, titoli dei paragrafi, `maxlength` 3000, aggiunta e rimozione di un paragrafo. La generazione AI e l'invio reale di un messaggio non sono provati (nessuna chiave AI nell'ambiente).
 

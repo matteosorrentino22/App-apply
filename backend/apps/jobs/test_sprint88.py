@@ -65,10 +65,11 @@ class FirstCollectionTests(APITestCase):
                 patch("apps.jobs.tasks.run_first_collection.delay") as delay:
             self.assertTrue(self.client.post("/api/jobs/first-collection/").data["started"])
             usage = self.client.get("/api/accounts/usage/").data
+            # La raccolta manuale non parte mentre quella iniziale è in coda
+            # (dentro il blocco: il risultato non deve dipendere dal giorno reale).
+            self.assertEqual(self.client.post("/api/jobs/collect/").status_code, 409)
         delay.assert_called_once()
         self.assertTrue(usage["actions"]["collection"]["first_running"])
-        # La raccolta manuale non parte mentre quella iniziale è in coda.
-        self.assertEqual(self.client.post("/api/jobs/collect/").status_code, 409)
 
     def test_not_started_on_weekdays_without_searches_or_after_a_collection(self):
         with patch("django.utils.timezone.now", return_value=MONDAY), patch("apps.jobs.tasks.run_first_collection.delay") as delay:

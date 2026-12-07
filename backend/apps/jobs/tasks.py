@@ -369,7 +369,7 @@ def run_automatic_collection(user_id):
     """Task del worker per un utente: ricontrolla piano e attivazione al
     momento dell'esecuzione (un Pro tornato Free nel frattempo non raccoglie)."""
     user = User.objects.filter(pk=user_id, is_active=True).first()
-    if user is None or user.plan != User.Plan.PRO or not user.auto_collection_enabled:
+    if user is None or not user.has_pro_features or not user.auto_collection_enabled:
         return {"skipped": "not_eligible"}
     return run_automatic_collection_for_user(user)
 
@@ -396,7 +396,7 @@ def run_automatic_collections():
     automatica dei Pro per cui è l'ora. La data locale si segna prima di
     avviarla, così il giro successivo non la ripete mentre è in coda o in
     corso; la quota giornaliera resta comunque il limite vero."""
-    users = User.objects.filter(is_active=True, plan=User.Plan.PRO, auto_collection_enabled=True)
+    users = User.objects.filter(is_active=True, plan__in=User.PRO_TIER_PLANS, auto_collection_enabled=True)
     for user in users:
         try:
             due_date = automatic_collection_due(user)

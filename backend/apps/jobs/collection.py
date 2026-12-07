@@ -183,6 +183,7 @@ def collect_jobs_for_user(user, window_hours=WINDOW_HOURS):
             published_at=offer.get("published_at"),
             salary=offer.get("salary", ""),
             contract_type=offer.get("contract_type", ""),
+            apply_type=offer.get("apply_type", ""),
             matched_search=offer.get("matched_search", ""),
             matched_saved_search_id=(
                 saved_search_id if saved_search_id in valid_search_ids else None

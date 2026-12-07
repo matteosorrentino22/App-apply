@@ -1,0 +1,218 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { ChevronRight, ListChecks, Lock, Send, Trash2 } from 'lucide-react'
+import { useAuth } from '../../auth/AuthContext'
+import { useLanguage } from '../../i18n/LanguageContext'
+import { createApplication, deleteApplication, fetchApplications } from '../../api/applications'
+import { hasApplications } from '../../utils/plan'
+import { formatShortDate } from '../../utils/date'
+import { useToast } from '@/components/ToastProvider'
+import SwipeToArchive from '@/components/SwipeToArchive'
+import { Badge } from '@/components/ui/badge'
+import { Banner } from '@/components/ui/banner'
+import { Button } from '@/components/ui/button'
+import { EmptyState } from '@/components/ui/empty-state'
+import { FilterPill } from '@/components/ui/pill'
+import { Spinner } from '@/components/ui/spinner'
+import { FILTERS, STATUS_BADGE, isSent } from './applicationStatus'
+
+// Sezione Candidature (Sprint 90, SPEC-DELTA A29–A30, mockup
+// `candidature-lista`; per Free e Pro `candidature-bloccata`). In cima le
+// Risposte standard, poi i filtri e le card piccole con stato e "N azioni".
+// Swipe a sinistra su una card = rimuovi, con Annulla.
+
+function LockedView() {
+  const { t } = useLanguage()
+  const navigate = useNavigate()
+  const points = ['lockedPoint1', 'lockedPoint2', 'lockedPoint3', 'lockedPoint4']
+  return (
+    <section className="flex flex-col gap-4 rounded-card border border-border bg-card p-5 shadow-card" data-testid="applications-locked">
+      <Badge variant="primary" className="gap-1 text-xs tracking-[0.06em]">
+        <Lock className="h-3 w-3" aria-hidden="true" />
+        EXECUTIVE
+      </Badge>
+      <h2 className="text-xl font-bold leading-tight text-foreground">{t('applications.lockedTitle')}</h2>
+      <ul className="flex list-disc flex-col gap-2 pl-5 text-[15px] leading-snug text-foreground">
+        {points.map((point) => (
+          <li key={point}>{t(`applications.${point}`)}</li>
+        ))}
+      </ul>
+      <Button size="lg" onClick={() => navigate('/settings')}>
+        {t('applications.discoverExecutive')}
+      </Button>
+      <p className="text-sm text-muted-foreground">
+        {t('applications.upsellIncludesPro')} {t('applications.planByAdmin')}
+      </p>
+    </section>
+  )
+}
+
+function cardHint(application, t, lang) {
+  if (isSent(application)) {
+    return application.submitted_at
+      ? t('applications.sentOn').replace('{date}', formatShortDate(application.submitted_at, lang))
+      : t(`applications.status_${application.status}`)
+  }
+  if (application.manual_reason === 'easy_apply') return t('applications.hintEasyApply')
+  const missing = application.actions.find((action) => !action.done)
+  if (!missing) return t('applications.hintReady')
+  if (missing.key === 'cv' && missing.generating) return t('applications.hintCvGenerating')
+  return t(`applications.hint_${missing.key}`)
+}
+
+function ApplicationCard({ application, onRemove }) {
+  const { t, lang } = useLanguage()
+  const { job } = application
+  const pending = application.pending_actions
+  return (
+    <SwipeToArchive onSwipe={() => onRemove(application)} actionLabel={t('applications.remove')} actionIcon={Trash2}>
+      <article
+        className="relative flex items-center gap-3 rounded-card border border-border bg-card px-3.5 py-3 has-[a:focus-visible]:ring-3 has-[a:focus-visible]:ring-ring/30"
+        data-testid="application-card"
+      >
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <Badge variant={STATUS_BADGE[application.status]} className="font-bold">
+            {t(`applications.status_${application.status}`)}
+          </Badge>
+          <Link
+            to={`/applications/${job.id}`}
+            data-card-link
+            draggable={false}
+            className="truncate text-[15px] font-bold leading-snug text-foreground outline-none after:absolute after:inset-0 after:content-['']"
+          >
+            {job.title}
+          </Link>
+          <span className="truncate text-[13px] text-muted-foreground">
+            {job.company} · {cardHint(application, t, lang)}
+          </span>
+        </div>
+        {!isSent(application) && pending > 0 ? (
+          <span className="flex h-7 shrink-0 items-center rounded-full bg-primary px-2.5 text-xs font-bold text-primary-foreground">
+            {pending === 1 ? t('applications.actionsOne') : t('applications.actionsMany').replace('{count}', pending)}
+          </span>
+        ) : null}
+        <ChevronRight className="h-[18px] w-[18px] shrink-0 text-muted-foreground" aria-hidden="true" />
+      </article>
+    </SwipeToArchive>
+  )
+}
+
+function ExecutiveView() {
+  const { t } = useLanguage()
+  const { showToast } = useToast()
+  const [data, setData] = useState(null)
+  const [error, setError] = useState(false)
+  const [filter, setFilter] = useState('todo')
+
+  const load = useCallback(() => {
+    fetchApplications()
+      .then((result) => {
+        setData(result)
+        setError(false)
+      })
+      .catch(() => setError(true))
+  }, [])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  // Un CV "Generalo tu" in background si spunta da solo: finché c'è una
+  // generazione in corso la lista si ricarica ogni 10 secondi.
+  const generating = Boolean(data?.applications.some((item) => item.actions.some((action) => action.generating)))
+  useEffect(() => {
+    if (!generating) return undefined
+    const timer = setInterval(load, 10000)
+    return () => clearInterval(timer)
+  }, [generating, load])
+
+  async function handleRemove(application) {
+    setData((current) => ({ ...current, applications: current.applications.filter((item) => item.id !== application.id) }))
+    try {
+      await deleteApplication(application.job.id)
+    } catch {
+      showToast(t('common.genericError'))
+      load()
+      return
+    }
+    showToast(t('applications.removedToast'), {
+      action: {
+        label: t('jobs.undo'),
+        onClick: async () => {
+          await createApplication(application.job.id)
+          load()
+        },
+      },
+    })
+  }
+
+  if (error) return <Banner variant="error">{t('common.genericError')}</Banner>
+  if (!data) {
+    return (
+      <div className="flex justify-center pt-10">
+        <Spinner size={28} />
+      </div>
+    )
+  }
+
+  const applications = data.applications
+  const counts = Object.fromEntries(
+    FILTERS.map((item) => [item.key, applications.filter((application) => item.statuses.includes(application.status)).length]),
+  )
+  const current = FILTERS.find((item) => item.key === filter)
+  const visible = applications.filter((application) => current.statuses.includes(application.status))
+
+  return (
+    <>
+      <Link
+        to="/applications/answers"
+        className="flex items-center gap-3 rounded-card border border-border bg-card p-4 text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/30"
+        data-testid="applications-answers-row"
+      >
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-primary-soft text-primary">
+          <ListChecks className="h-[18px] w-[18px]" aria-hidden="true" />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="text-[15px] font-bold">{t('applications.answersTitle')}</span>
+          <span className={data.answers_complete ? 'text-[13px] font-semibold text-success' : 'text-[13px] font-semibold text-destructive-text'}>
+            {data.answers_complete ? t('applications.answersComplete') : t('applications.answersIncomplete')}
+          </span>
+        </span>
+        <ChevronRight className="h-[18px] w-[18px] shrink-0 text-muted-foreground" aria-hidden="true" />
+      </Link>
+
+      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1" role="group" aria-label={t('applications.filtersLabel')}>
+        {FILTERS.map((item) => (
+          <FilterPill key={item.key} pressed={filter === item.key} onClick={() => setFilter(item.key)} className="shrink-0">
+            {t(`applications.filter_${item.key}`)} <span className="opacity-80">{counts[item.key]}</span>
+          </FilterPill>
+        ))}
+      </div>
+
+      {visible.length ? (
+        <div className="flex flex-col gap-2.5" data-testid="applications-list">
+          {visible.map((application) => (
+            <ApplicationCard key={application.id} application={application} onRemove={handleRemove} />
+          ))}
+        </div>
+      ) : (
+        <EmptyState
+          icon={Send}
+          title={applications.length ? t('applications.emptyFilterTitle') : t('applications.emptyTitle')}
+          description={t('applications.emptyText')}
+        />
+      )}
+    </>
+  )
+}
+
+export default function ApplicationsPage() {
+  const { t } = useLanguage()
+  const { user } = useAuth()
+  return (
+    <div className="mx-auto flex max-w-[640px] flex-col gap-4 px-4 pt-6 pb-8 lg:pt-7">
+      <h1 className="text-[28px] font-bold leading-tight tracking-[-0.01em] text-foreground">{t('applications.navLink')}</h1>
+      {hasApplications(user) ? <ExecutiveView /> : <LockedView />}
+    </div>
+  )
+}

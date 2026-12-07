@@ -17,7 +17,7 @@ const VISIBLE_GAPS = 2
 // "stirato" sul titolo); il cuoricino e il profilo del recruiter restano
 // controlli separati. Niente più Dettagli / Archivia / Genera CV: si genera
 // dal dettaglio, si archivia con lo swipe (e dal dettaglio dallo Sprint 75).
-export default function JobCard({ job, onSwipe, swipeLabel, onToggleFavorite }) {
+export default function JobCard({ job, onSwipe, swipeLabel, onSwipeRight, swipeRightLabel, onToggleFavorite }) {
   const { t, lang } = useLanguage()
 
   const applicantsText = applicantsLabel(job, t)
@@ -102,7 +102,12 @@ export default function JobCard({ job, onSwipe, swipeLabel, onToggleFavorite }) 
   if (!onSwipe) return card
 
   return (
-    <SwipeToArchive onSwipe={() => onSwipe(job)} actionLabel={swipeLabel}>
+    <SwipeToArchive
+      onSwipe={() => onSwipe(job)}
+      actionLabel={swipeLabel}
+      onSwipeRight={onSwipeRight ? () => onSwipeRight(job) : undefined}
+      rightLabel={swipeRightLabel}
+    >
       {card}
     </SwipeToArchive>
   )

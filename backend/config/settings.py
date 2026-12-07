@@ -73,6 +73,8 @@ INSTALLED_APPS = [
     "apps.jobs",
     "apps.cv",
     "apps.notifications",
+    # Sprint 90 (A29–A33): Candidature (piano Executive).
+    "apps.applications",
 ]
 
 SITE_ID = 1
@@ -437,6 +439,8 @@ SEARCH_LIMITS = {
         "daily_details": _search_limit("SCORE_DETAILS_PRO_DAILY_LIMIT", 30),
     },
 }
+# Sprint 90 (A29): il piano Executive ha gli stessi massimali del Pro.
+SEARCH_LIMITS["executive"] = SEARCH_LIMITS["pro"]
 # Lavoro dei desideri (solo Pro, in più alle ricerche attive): tetto della
 # chiamata alla fonte e job valutati al giorno.
 WISH_MAX_RESULTS = _search_limit("SEARCH_WISH_MAX_RESULTS", 30)

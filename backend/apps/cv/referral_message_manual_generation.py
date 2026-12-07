@@ -18,6 +18,8 @@ from .referral_message_generation import generate_referral_message
 REFERRAL_MESSAGE_PLAN_LIMITS = {
     "free": 1,
     "pro": 10,
+    # Sprint 90 (A29): Executive ha i massimali del Pro.
+    "executive": 10,
 }
 
 

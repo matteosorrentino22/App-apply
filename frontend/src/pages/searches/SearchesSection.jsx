@@ -32,6 +32,7 @@ import { Sheet, SheetBody, SheetContent, SheetFooter, SheetHeader } from '@/comp
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
+import { hasProFeatures } from '../../utils/plan'
 
 // Sezione Ricerche (Sprint 87, SPEC-DELTA A21–A23, mockup
 // `ricerche-sezione-pro`, `ricerche-sezione-free`, `ricerche-limite-5`,
@@ -62,7 +63,7 @@ function ProBadge() {
 function SearchSheet({ open, onOpenChange, title, submitLabel, initial, onSubmit, limits }) {
   const { t } = useLanguage()
   const { user } = useAuth()
-  const isPro = user?.plan === 'pro'
+  const isPro = hasProFeatures(user)
   const [form, setForm] = useState(initial)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -345,7 +346,7 @@ export default function SearchesSection() {
   const { t } = useLanguage()
   const { user } = useAuth()
   const { showToast } = useToast()
-  const isPro = user?.plan === 'pro'
+  const isPro = hasProFeatures(user)
   const [searches, setSearches] = useState(null)
   const [error, setError] = useState('')
   const [limitNotice, setLimitNotice] = useState(false)

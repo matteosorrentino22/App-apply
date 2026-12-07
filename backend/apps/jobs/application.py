@@ -28,6 +28,11 @@ def mark_application_done(job):
     locked_job.save(update_fields=["status", "date_application_done"])
 
     type(locked_job.user).objects.filter(pk=locked_job.user.pk).update(last_activity_reset=now)
+    # Sprint 90 (A30): la candidatura risulta Inviata (tutti i piani; la
+    # sezione Candidature è visibile solo a Executive).
+    from apps.applications.services import on_application_marked
+
+    on_application_marked(locked_job)
     return locked_job
 
 
@@ -51,4 +56,7 @@ def undo_application_done(job):
     locked_job.status = Job.Status.CV_GENERATED if has_cv else Job.Status.NEW
     locked_job.date_application_done = None
     locked_job.save(update_fields=["status", "date_application_done"])
+    from apps.applications.services import on_application_undone
+
+    on_application_undone(locked_job)
     return locked_job

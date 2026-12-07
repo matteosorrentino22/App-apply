@@ -315,10 +315,11 @@ test.describe('barre in basso su mobile', () => {
     await tabbar.getByRole('link', { name: 'Impostazioni' }).click()
     await expect(page).toHaveURL(/\/settings$/)
 
-    // Sprint 87: le Ricerche sono la 4ª voce della barra; "Nuova" è nella testata.
+    // Sprint 90: barra a 5 voci (Jobs · Candidature · Ricerche · Profilo ·
+    // Impostazioni); "Nuova" ricerca è nella testata.
     await tabbar.getByRole('link', { name: 'Ricerche' }).click()
     await expect(page).toHaveURL(/\/searches$/)
-    await expect(tabbar.getByRole('link')).toHaveCount(4)
+    await expect(tabbar.getByRole('link')).toHaveText(['Jobs', 'Candidature', 'Ricerche', 'Profilo', 'Impostazioni'])
     await expect(page.getByTestId('new-search')).toBeVisible()
     await expect(bar).toHaveCount(0)
   })

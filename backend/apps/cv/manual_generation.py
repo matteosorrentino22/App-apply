@@ -15,6 +15,8 @@ from .models import CVDocument
 MANUAL_CV_PLAN_LIMITS = {
     "free": 1,
     "pro": 10,
+    # Sprint 90 (A29): Executive ha i massimali del Pro.
+    "executive": 10,
 }
 
 
@@ -121,7 +123,39 @@ def request_manual_cv_generation(job, extra_instructions=""):
     `ManualGenerationFailed` se la generazione stessa fallisce (la riserva
     è già stata restituita)."""
     charge_mode = _guard_and_reserve(job)
+    return _generate_and_finish(job, charge_mode, extra_instructions)
 
+
+def start_background_cv_generation(job):
+    """Sprint 90 (SPEC-DELTA A31, "Generalo tu" di una candidatura): guardia e
+    riserva di quota o credito **subito**, nella richiesta (una volta sola,
+    anche se l'utente esce dalla pagina), poi la generazione in un task
+    Celery. Lo stato "in generazione" è la guardia del job
+    (`cv_generation_in_progress`, che scade da sola dopo 35 minuti). Solleva
+    `ManualGenerationRejected` come la generazione sincrona."""
+    from .tasks import generate_cv_in_background
+
+    charge_mode = _guard_and_reserve(job)
+    try:
+        generate_cv_in_background.delay(job.pk, charge_mode)
+    except Exception as exc:
+        # Coda non raggiungibile: niente generazione, quindi niente consumo.
+        _refund(job.user, charge_mode)
+        Job.objects.filter(pk=job.pk).update(cv_generation_in_progress=False, cv_generation_started_at=None)
+        raise ManualGenerationRejected(_("Impossibile creare il CV per questo job.")) from exc
+    return charge_mode
+
+
+def run_background_cv_generation(job, charge_mode):
+    """Corpo del task: stessa generazione e stessa gestione degli errori
+    (riserva restituita, guardia spenta, RunLog) della generazione sincrona."""
+    try:
+        return _generate_and_finish(job, charge_mode, "")
+    except ManualGenerationFailed:
+        return None
+
+
+def _generate_and_finish(job, charge_mode, extra_instructions):
     started_at = timezone.now()
     try:
         cv_document = generate_cv(

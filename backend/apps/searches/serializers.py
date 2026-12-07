@@ -60,7 +60,7 @@ class SavedSearchSerializer(serializers.ModelSerializer):
         instance = self.instance
         search_type = attrs.get("search_type", getattr(instance, "search_type", SavedSearch.SearchType.JOB_ROLE))
         whole_country = attrs.get("whole_country", getattr(instance, "whole_country", False))
-        if whole_country and plan != User.Plan.PRO:
+        if whole_country and plan not in User.PRO_TIER_PLANS:
             raise serializers.ValidationError({"whole_country": [_("Cercare in tutto il paese è incluso nel piano Pro.")]})
 
         if instance is None and "items" not in attrs:
@@ -93,7 +93,7 @@ class SavedSearchSerializer(serializers.ModelSerializer):
                 attrs["cities"] = cities
         if "name" in attrs:
             attrs["name"] = attrs["name"].strip()
-        if attrs.get("work_mode") and plan != User.Plan.PRO:
+        if attrs.get("work_mode") and plan not in User.PRO_TIER_PLANS:
             raise serializers.ValidationError({"work_mode": [_("Scegliere remoto, ibrido o in sede è incluso nel piano Pro.")]})
         return attrs
 

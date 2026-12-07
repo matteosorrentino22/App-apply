@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { QUARTER_HOURS, timeZoneLabel } from '../../utils/collection'
+import { hasProFeatures } from '../../utils/plan'
 
 // Raccolta automatica (Sprint 77; dallo Sprint 87 nella sezione Ricerche,
 // prima in Impostazioni): interruttore e orario per i Pro, dal lunedì al
@@ -19,7 +20,7 @@ export default function AutoCollectionRow() {
   const { user, refreshUser } = useAuth()
   const { showToast } = useToast()
   const [saving, setSaving] = useState(false)
-  const isPro = user?.plan === 'pro'
+  const isPro = hasProFeatures(user)
   const autoOn = isPro && user.auto_collection_enabled
   const autoTime = user.auto_collection_time || '07:00'
 

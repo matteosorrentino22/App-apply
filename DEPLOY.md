@@ -253,6 +253,15 @@ Nessuna migrazione. Nuova dipendenza `langfuse` (immagine da ricostruire) e vari
 2. **Build e avvio** di `web`, `worker` e `beat` da `docker-compose.prod.yml` (§4.1).
 3. **Verifica:** `docker compose -f docker-compose.prod.yml exec web python -c "from langfuse import Langfuse; print(Langfuse().auth_check())"` stampa `True`; dopo una qualsiasi azione AI la trace compare in Langfuse → Tracing. Le trace lette via API usano `GET /api/public/v2/observations` (la vecchia `/api/public/traces` risponde 410 dal 2026-11-16).
 
+### 4.14 Rilascio dello Sprint 90 (piano Executive, Candidature in fase manuale)
+
+Migrazioni: `accounts/0015` (valore `executive` del piano), `jobs/0026` (`Job.apply_type`, vuoto per i job già raccolti), `applications/0001` (tabelle delle candidature) e `applications/0002` (una candidatura **Inviata** per ogni job già "Candidatura fatta", con la data della marcatura; all'indietro le toglie). Nessuna variabile nuova, nessuna dipendenza nuova. **Informativa 1.3**: al primo accesso dopo il rilascio tutti gli utenti la riaccettano.
+
+1. **Backup** del database (§6) e verifica di coerenza dello stack (§4.3), senza raccolte in corso.
+2. **Build e avvio** di `web`, `worker`, `beat` e `frontend-build` da `docker-compose.prod.yml` (§4.1). Il `worker` va ricostruito anche lui: esegue il nuovo task `apps.cv.tasks.generate_cv_in_background` (CV "Generalo tu").
+3. **Verifiche:** `showmigrations applications` con le due migrazioni applicate; in Admin → Job applications tante righe `manual_mark` quanti i job "Candidatura fatta"; barra a 5 voci; con un utente Executive (§7.5) swipe a destra, "Generalo tu" che si spunta da solo (log del `worker`), risposte standard; Free e Pro vedono la sezione bloccata.
+4. **Ritorno indietro** (solo se necessario): `migrate applications zero`, `migrate jobs 0025`, `migrate accounts 0014` (prima riportare a `pro` gli eventuali utenti `executive`) e il codice della versione precedente.
+
 ## 5. Task schedulati (Celery Beat, `DatabaseScheduler`)
 
 Creati da migrazioni dati (modificabili da Django Admin → Periodic tasks):
@@ -331,7 +340,7 @@ print(run_automatic_collection_for_user(User.objects.get(pk=<id>)))"
 Usa la stessa guardia e **la stessa quota** della raccolta manuale: se la raccolta di oggi è già stata fatta, è in corso o non ci sono ricerche attive l'utente viene saltato con un `RunLog` `skipped` (per forzarla, prima azzerare la quota come in §7.3). Ritenta anche i job senza punteggio e, se trova job nuovi, invia la notifica push. Non controlla piano né attivazione (lo fa il task Celery). **Ogni gruppo ricerca×location è una chiamata Apify a pagamento** (≥150 risultati fatturati). I job già presenti non vengono duplicati (dedup su `external_id`).
 
 ### 7.5 Cambiare piano o credito di un utente
-Da Django Admin (`/admin/` → Users: campi `plan`, `extra_credit`) oppure da shell (`u.plan = User.Plan.PRO; u.save(update_fields=['plan'])`). Il passaggio Pro→Free disattiva tutte le ricerche (regola di downgrade, specifiche funzionali §4.2).
+Da Django Admin (`/admin/` → Users: campi `plan`, `extra_credit`) oppure da shell (`u.plan = User.Plan.PRO; u.save(update_fields=['plan'])`; dallo Sprint 90 anche `User.Plan.EXECUTIVE`, che ha tutto il Pro più le Candidature). Il passaggio da Pro o Executive a Free disattiva tutte le ricerche (regola di downgrade, specifiche funzionali §4.2); Executive→Pro non le tocca e lascia salvate candidature e risposte standard.
 
 ### 7.6 Dopo aver cambiato `.env` (codice di invito, credenziali email, chiavi, prezzi)
 Un `restart` **non basta**: i container leggono `.env` solo quando vengono creati. Procedura:

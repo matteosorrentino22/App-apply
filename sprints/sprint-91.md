@@ -29,3 +29,12 @@ Seconda parte delle Candidature (Sprint 90). Riferimento tecnico: `Docs/design/C
 3. **Durata di conservazione** di screenshot e piano di compilazione.
 4. **Passaggio all'invio diretto** (senza conferma): criteri, da decidere dopo i primi risultati.
 5. **Dimensione del VPS** necessaria con il browser attivo insieme alle raccolte.
+
+## Decisione del committente sul link al modulo (2026-12-06)
+La misura dello Sprint 90 ha mostrato che la fonte restituisce solo il link LinkedIn anche per le candidature esterne (78 % degli annunci) e nessun link al sito dell'azienda. Decisione (SPEC-DELTA A34(b)):
+- il link al modulo si legge dalla **pagina pubblica dell'annuncio su LinkedIn**, come fa già l'import da link, **solo al momento della candidatura**: un job alla volta, solo per Executive, solo dopo "Candidati" e solo per i job con candidatura esterna (`Job.apply_type = external`, salvato dallo Sprint 90);
+- se la lettura fallisce la candidatura diventa **"Da fare a mano"** con il link LinkedIn;
+- gli **Easy Apply** vanno subito in "Da fare a mano" (già dallo Sprint 90);
+- la misura degli ATS (più frequenti, quanti chiedono un login) si fa in questo sprint su un piccolo campione di candidature vere.
+
+Lo Sprint 91 non è più bloccato dalla mancanza del link.

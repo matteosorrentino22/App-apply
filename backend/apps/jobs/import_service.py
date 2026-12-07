@@ -91,7 +91,7 @@ def import_job_from_url(user, url):
     §4.9): riservato al piano Pro; scoring applicato al termine, ma nessuna
     generazione automatica di CV anche se il punteggio risulta 4-5 (a
     differenza del ciclo notturno, Sprint 11 — l'import è sempre manuale)."""
-    if user.plan != User.Plan.PRO:
+    if not user.has_pro_features:
         raise ImportNotAllowed(_("L'import manuale di job è riservato al piano Pro."))
 
     external_id = _extract_external_id(url)

@@ -98,6 +98,17 @@ class Job(models.Model):
     # generati nello scoring, ma all'apertura del dettaglio (una volta sola).
     score_details_pending = models.BooleanField(default=False)
 
+    # Sprint 90 (SPEC-DELTA A33, A34b): tipo di candidatura dalla fonte
+    # (`applyType`): sul sito dell'azienda o Easy Apply di LinkedIn; vuoto per
+    # i job raccolti prima, importati o manuali. La fonte dà sempre il link
+    # LinkedIn anche per le candidature esterne (misura dello Sprint 90).
+    class ApplyType(models.TextChoices):
+        UNKNOWN = "", "Non indicato"
+        EXTERNAL = "external", "Sito dell'azienda"
+        EASY_APPLY = "easy_apply", "Easy Apply di LinkedIn"
+
+    apply_type = models.CharField(max_length=20, choices=ApplyType.choices, blank=True, default="")
+
     # Numero di candidati riportato da LinkedIn (solo raccolta via Apify,
     # sprint corrente): quando l'annuncio è troppo recente/troppo popolare
     # per un numero esatto, LinkedIn mostra una fascia testuale ("Be among

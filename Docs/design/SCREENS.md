@@ -74,13 +74,15 @@ I mockup sono stati aggiornati il 2026-12-05 all'as-is dello Sprint 87 (ruoli e 
 | `novita-popup` | Pop-up delle novità | Punti brevi, "Da fare", pulsante verso la sezione, "Non mostrare più". **Sprint 88:** terzo punto senza numeri: "Ti mostriamo i job più adatti a te, già ordinati." |
 | `detail-sotto-6` | Dettaglio con punteggio sotto 6 | Una riga di spiegazione; corrispondenze e gap preparati all'apertura con indicatore di attesa |
 
-### Sprint 90–91 — Candidature (**da implementare**)
+### Sprint 90–91 — Candidature (Sprint 90 **implementato** il 2026-12-07; Sprint 91 da implementare)
+
+Codice dello Sprint 90: `pages/applications/` (`ApplicationsPage`, `ApplicationPage`, `AnswersPage`), `components/ExecutiveUpsellSheet.jsx`, swipe a destra in `SwipeToArchive.jsx`/`JobCard.jsx`, "Candidati" in `JobDetailPage.jsx`, barra in `AppShell.jsx`. Differenze rispetto ai mockup: niente "Sito azienda" in `detail-candidati` (la fonte dà solo il link LinkedIn, Parte 5 tolta); nella lista niente filtro "In corso" (arriva con gli stati dell'agente, Sprint 91); il passo 4 di `candidatura-azioni` è "Invio" a mano invece di "Compilazione automatica".
 
 | Mockup | Cosa mostra | Sprint |
 |---|---|---|
 | `candidature-jobs-swipe` | Swipe a destra su un job = Candidati, avviso "Aggiunta alle candidature · N azioni da fare" con Annulla; barra a 5 voci | 90 |
 | `candidature-swipe-upsell` | Invito a Executive quando Free o Pro fanno lo swipe a destra | 90 |
-| `detail-candidati` | Dettaglio con pulsante **Candidati** accanto a "Genera CV" (che diventa secondario) e "Sito azienda" al posto di "Annuncio" | 90 |
+| `detail-candidati` | Dettaglio con pulsante **Candidati** accanto a "Genera CV" (che diventa secondario) e "Sito azienda" al posto di "Annuncio" (**"Sito azienda" non fatto**: la fonte non dà il link) | 90 |
 | `candidature-lista` | Sezione Candidature: Risposte standard in cima, filtri, card piccole con stato e "N azioni" | 90 (stati automatici: 91) |
 | `candidatura-azioni`, `candidatura-cv-in-generazione` | Azioni numerate con avanzamento; CV "Generalo tu" / "Lo genero e lo modifico"; generazione in background | 90 |
 | `candidatura-in-compilazione`, `candidature-notifiche`, `candidatura-servono-risposte`, `candidatura-pronta` | Compilazione automatica, notifiche, risposte mancanti, conferma prima dell'invio con riepilogo e fonti | 91 |

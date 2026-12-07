@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: App-apply\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-05 17:26+0100\n"
+"POT-Creation-Date: 2026-12-07 00:36+0100\n"
 "PO-Revision-Date: 2026-11-14 17:00+0100\n"
 "Last-Translator: App-apply\n"
 "Language-Team: English\n"
@@ -277,6 +277,24 @@ msgstr "Invalid or expired link."
 #: apps/accounts/views.py
 msgid "Questo indirizzo è già usato da un altro account."
 msgstr "This address is already used by another account."
+
+#: apps/applications/serializers.py
+#, python-format
+msgid "Al massimo %(max)s paesi."
+msgstr "At most %(max)s countries."
+
+#: apps/applications/serializers.py
+#, python-format
+msgid "Al massimo %(max)s risposte personalizzate."
+msgstr "At most %(max)s custom answers."
+
+#: apps/applications/services.py
+msgid "Le candidature sono incluse nel piano Executive."
+msgstr "Applications are included in the Executive plan."
+
+#: apps/applications/services.py
+msgid "La candidatura non è ancora stata inviata."
+msgstr "The application has not been sent yet."
 
 #: apps/common/exceptions.py
 msgid "Troppe richieste: riprova più tardi."

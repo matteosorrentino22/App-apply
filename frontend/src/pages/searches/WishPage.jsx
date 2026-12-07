@@ -16,6 +16,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
+import { hasProFeatures } from '../../utils/plan'
 
 // Lavoro dei desideri (Sprint 84, SPEC-DELTA A19, mockup `desiderio-pro`,
 // `desiderio-free`): solo Pro. Descrizione (max 1000), paese e fino a 5
@@ -47,7 +48,7 @@ function WishLabel() {
 export default function WishPage() {
   const { t } = useLanguage()
   const { user } = useAuth()
-  const isPro = user?.plan === 'pro'
+  const isPro = hasProFeatures(user)
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-4 px-4 pb-6 pt-3 lg:pt-6">
       <SettingsSubpageHeader title={t('wish.title')} backTo="/searches" backLabel={t('searches.navLink')} />

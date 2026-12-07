@@ -215,7 +215,7 @@ class UserOnboardingSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         # Solo i Pro possono attivarla (spegnerla è sempre permesso).
-        if attrs.get("auto_collection_enabled") and self.instance is not None and self.instance.plan != User.Plan.PRO:
+        if attrs.get("auto_collection_enabled") and self.instance is not None and not self.instance.has_pro_features:
             raise serializers.ValidationError(
                 {"auto_collection_enabled": _("La raccolta automatica è riservata al piano Pro.")}
             )

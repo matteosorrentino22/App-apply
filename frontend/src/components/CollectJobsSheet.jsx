@@ -16,6 +16,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { useUsage } from '@/lib/usage'
 import { QUARTER_HOURS, collectionDoneText, timeZoneLabel } from '../utils/collection'
+import { hasProFeatures } from '../utils/plan'
 
 // Pannello "Raccogli nuovi job" (Sprint 74; Sprint 77 mockup `collect-pro`,
 // `collect-free`, `collect-running`). Regola dello Sprint 77: **una raccolta
@@ -38,7 +39,7 @@ export function CollectButton({ onClick, disabled = false }) {
 
 function AutomaticCollection({ user, onChange, saving }) {
   const { t } = useLanguage()
-  const isPro = user?.plan === 'pro'
+  const isPro = hasProFeatures(user)
   const enabled = Boolean(isPro && user?.auto_collection_enabled)
   const time = user?.auto_collection_time || '07:00'
   return (

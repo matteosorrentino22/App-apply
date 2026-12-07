@@ -62,6 +62,12 @@ function PrivacyIt({ info, version, date, minAge }) {
             l'assistente AI, istruzioni che fornisci, preferiti, filtri salvati, stato delle candidature.
           </li>
           <li>
+            <strong>Candidature</strong> (piano Executive): stato di ogni candidatura e <strong>risposte standard</strong> che compili per i moduli di candidatura: autorizzazione al lavoro per paese, necessità di sponsorizzazione del visto, RAL attesa e (facoltativa) RAL attuale, preavviso, disponibilità a trasferirti e a viaggiare, modalità di lavoro preferita, indirizzo, link (portfolio, siti), patente, come hai conosciuto l'offerta, consenso alle selezioni future e risposte personalizzate. Servono solo a prepararti le risposte da copiare nei moduli: in questa versione non vengono inviate all'intelligenza artificiale né a terzi.
+          </li>
+          <li>
+            <strong>Dati sensibili delle candidature</strong> (facoltativi): appartenenza a categorie protette (L. 68/1999) e risposte alle domande su genere, origine, disabilità o stato di veterano che alcuni moduli chiedono. Sono dati particolari (art. 9 GDPR): li salviamo <strong>solo con il tuo consenso esplicito</strong>, separato dagli altri e revocabile in qualunque momento dalla pagina Risposte standard (base giuridica: art. 9, par. 2, lett. a GDPR). Senza consenso rispondiamo sempre "Preferisco non rispondere"; se lo revochi li cancelliamo subito.
+          </li>
+          <li>
             <strong>Dati di terzi che inserisci o che compaiono nelle offerte:</strong> nome e profilo pubblico del
             recruiter indicati nell'annuncio; nome e profilo LinkedIn del destinatario di un messaggio di networking che
             scrivi tu. Ti chiediamo di inserirli solo se hai un motivo legittimo per contattare quella persona.
@@ -311,6 +317,12 @@ function PrivacyEn({ info, version, date, minAge }) {
             <strong>Service usage data:</strong> saved searches (country, cities and, for the Pro plan, work mode), description of your <strong>dream job</strong> with country and cities (Pro plan, optional), collected or imported job offers with their scores and
             explanations, generated documents (CVs, cover letters, messages), drafts, history of chats with the AI
             assistant, instructions you provide, favourites, saved filters, application status.
+          </li>
+          <li>
+            <strong>Applications</strong> (Executive plan): the status of each application and the <strong>standard answers</strong> you fill in for application forms: work authorisation per country, need for visa sponsorship, expected salary and (optional) current salary, notice period, willingness to relocate and to travel, preferred work mode, address, links (portfolio, websites), driving licence, how you heard about the offer, consent to future selections and custom answers. They are only used to prepare the answers you copy into the forms: in this version they are not sent to the artificial intelligence or to third parties.
+          </li>
+          <li>
+            <strong>Sensitive application data</strong> (optional): membership of protected categories (Italian Law 68/1999) and answers to the questions on gender, origin, disability or veteran status that some forms ask. These are special categories of data (Art. 9 GDPR): we store them <strong>only with your explicit consent</strong>, separate from the rest and revocable at any time from the Standard answers page (legal basis: Art. 9(2)(a) GDPR). Without consent we always answer "Prefer not to say"; if you withdraw it we delete them immediately.
           </li>
           <li>
             <strong>Third-party data that you enter or that appears in job offers:</strong> name and public profile of

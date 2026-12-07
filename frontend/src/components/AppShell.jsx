@@ -1,6 +1,6 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { Briefcase, Search, Settings, UserRound } from 'lucide-react'
+import { Briefcase, Search, Send, Settings, UserRound } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext'
 import { useLanguage } from '../i18n/LanguageContext'
 import BrandLogo from './BrandLogo'
@@ -9,13 +9,15 @@ import LegalFooter from './LegalFooter'
 import { cn } from '@/lib/utils'
 import NewsDialog from '@/components/NewsDialog'
 
-// Navigazione a 3 voci (Sprint 73, Docs/design/DESIGN.md §2, SPEC-DELTA A1).
+// Navigazione a 5 voci dallo Sprint 90 (Sprint 73, Docs/design/DESIGN.md §2, SPEC-DELTA A1).
 // Jobs è attiva anche sul dettaglio e sugli editor di un job.
 const NAV_ITEMS = [
   { to: '/list', labelKey: 'jobs.navLink', icon: Briefcase, match: ['/list', '/jobs'] },
-  { to: '/profile', labelKey: 'profile.navLink', icon: UserRound, match: ['/profile'] },
+  // Sprint 90 (A30): Jobs · Candidature · Ricerche · Profilo · Impostazioni.
+  { to: '/applications', labelKey: 'applications.navLink', icon: Send, match: ['/applications'] },
   // Sprint 87 (A21): sezione Ricerche (ricerche, lavoro dei desideri, raccolta automatica).
   { to: '/searches', labelKey: 'searches.navLink', icon: Search, match: ['/searches'] },
+  { to: '/profile', labelKey: 'profile.navLink', icon: UserRound, match: ['/profile'] },
   { to: '/settings', labelKey: 'account.navLink', icon: Settings, match: ['/settings'] },
 ]
 
@@ -69,10 +71,27 @@ function DesktopTopBar() {
 function BottomTabBar() {
   const { t } = useLanguage()
   const active = useActiveItem()
+  // Sprint 90: altezza reale della barra in --app-tabbar-h (index.css), come
+  // per la barra azione: con il testo Grande le voci possono crescere.
+  const ref = useRef(null)
+  useEffect(() => {
+    const root = document.documentElement
+    const update = () => {
+      if (ref.current?.offsetHeight) root.style.setProperty('--app-tabbar-h', `${ref.current.offsetHeight + 1}px`)
+    }
+    update()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
+    if (observer && ref.current) observer.observe(ref.current)
+    return () => {
+      observer?.disconnect()
+      root.style.removeProperty('--app-tabbar-h')
+    }
+  }, [])
   return (
     <nav
+      ref={ref}
       aria-label={t('nav.main')}
-      className="app-tabbar fixed inset-x-0 bottom-0 z-30 flex justify-around border-t border-border bg-card px-[max(16px,env(safe-area-inset-left))] pt-2 pb-[max(8px,env(safe-area-inset-bottom))] lg:hidden"
+      className="app-tabbar fixed inset-x-0 bottom-0 z-30 flex justify-around border-t border-border bg-card px-[max(4px,env(safe-area-inset-left))] pt-2 pb-[max(8px,env(safe-area-inset-bottom))] lg:hidden"
     >
       {NAV_ITEMS.map((item) => {
         const isActive = active === item
@@ -83,13 +102,16 @@ function BottomTabBar() {
             to={item.to}
             aria-current={isActive ? 'page' : undefined}
             className={cn(
-              // Sprint 87: quattro voci, divise in parti uguali (a 320 px circa 72 px l'una).
+              // Sprint 90: cinque voci, divise in parti uguali (a 320 px circa 57 px l'una).
               'flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center gap-[3px] rounded-field px-0.5 text-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/30',
               isActive ? 'font-bold text-primary' : 'font-semibold text-muted-foreground',
             )}
           >
             <Icon className="h-[22px] w-[22px]" strokeWidth={isActive ? 2.2 : 2} aria-hidden="true" />
-            <span className="text-center leading-tight">{t(item.labelKey)}</span>
+            {/* Sprint 90: con 5 voci etichette su una riga, 11 px come nel
+                mockup e un po' più piccole sotto i 380 px ("Impostazioni"
+                entra anche a 320 px). */}
+            <span className="whitespace-nowrap text-center text-[clamp(9.5px,2.9vw,11px)] leading-tight">{t(item.labelKey)}</span>
           </Link>
         )
       })}

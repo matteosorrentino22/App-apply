@@ -372,6 +372,8 @@ class ApifyLinkedInSource:
             # Sprint 87 (A24): solo per lo screening, non salvati sul job.
             "experience_level": self._experience_level(item.get("experienceLevel")),
             "years_required": self._years_required(item.get("yearsOfExperience")),
+            # Sprint 90: EXTERNAL / EASY_APPLY → external / easy_apply.
+            "apply_type": {"EXTERNAL": "external", "EASY_APPLY": "easy_apply"}.get(str(item.get("applyType") or "").upper(), ""),
         }
 
     def _format_salary(self, raw_value):

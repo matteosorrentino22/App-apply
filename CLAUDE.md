@@ -3,6 +3,8 @@
 ## Progetto
 App che centralizza e automatizza la ricerca di lavoro: raccoglie offerte da LinkedIn (una raccolta al giorno per utente: automatica all'orario scelto per i Pro, manuale "Raccogli" per tutti; Sprint 77) e ne valuta l'affinità con il profilo dell'utente (punteggio 1–10 + match/gap). I Pro ricevono una notifica a fine raccolta automatica se ci sono job nuovi e trovano la lista già pronta; su ogni offerta genera su richiesta CV personalizzato in PDF (con "colma i gap"), cover letter e messaggi di networking, li rifinisce con editor + chat AI e traccia la candidatura. Nessuna generazione automatica di CV (rimossa, Sprint 45).
 
+**Piani (Sprint 90):** Free, Pro ed **Executive**. Executive ha tutto ciò che ha Pro (nel codice: `User.PRO_TIER_PLANS`, `user.has_pro_features`, `hasProFeatures()` in `frontend/src/utils/plan.js` — mai più `plan == "pro"`) e in più la sezione **Candidature** (`user.has_applications`): swipe a destra o "Candidati", azioni da un tocco (risposte standard, CV anche in background, cover letter), invio **a mano** con pacchetto pronto e "Hai inviato la candidatura?". L'agente che compila i moduli da solo è dello Sprint 91.
+
 Riferimenti (documenti vivi, sempre allineati all'as-is):
 - `Docs/01-specifiche-funzionali-v6.md` — cosa fa l'app
 - `Docs/02-specifiche-tecniche-v5.md` — come è costruita (modello dati, flussi, API, test)
@@ -12,7 +14,7 @@ Riferimenti (documenti vivi, sempre allineati all'as-is):
 
 ## Stack
 - **Backend:** Python + Django (+ Django REST Framework per l'API interna consumata dalla PWA)
-- **Task in background:** Celery + Redis (raccolte automatiche Pro raccolta+scoring, promemoria di inattività, backup). Le azioni su richiesta (generazione CV/cover letter/messaggi, chat degli editor, raccolta manuale "Raccogli ora") girano invece in modo **sincrono** nella richiesta HTTP (gunicorn `--timeout 1800`)
+- **Task in background:** Celery + Redis (raccolte automatiche Pro raccolta+scoring, promemoria di inattività, backup). Le azioni su richiesta (generazione CV/cover letter/messaggi, chat degli editor, raccolta manuale "Raccogli ora") girano invece in modo **sincrono** nella richiesta HTTP (gunicorn `--timeout 1800`). Eccezioni: la prima raccolta nel weekend (Sprint 88) e il CV "Generalo tu" di una candidatura (Sprint 90, task `apps.cv.tasks.generate_cv_in_background`: guardia e riserva di quota/credito **nella richiesta**, una volta sola; il task restituisce la riserva se fallisce)
 - **Scheduler:** Celery Beat con `DatabaseScheduler` (ogni 15 min: raccolte automatiche dei Pro all'orario scelto nel loro fuso e promemoria di inattività; backup 03:30 Europe/Rome). Nessun ciclo notturno né notifica delle 10:00 (rimossi nello Sprint 77). **Una raccolta al giorno per utente**, automatica o manuale (`COLLECTION_DAILY_LIMIT`, giorno Europe/Rome), **solo dal lunedì al venerdì** nel fuso dell'utente (Sprint 87; anche il lunedì annunci delle ultime 24 ore: la fonte non accetta 72 ore). **Unica eccezione** (Sprint 88): la prima raccolta di chi completa l'onboarding di sabato o domenica con una ricerca attiva parte da sola in background (task Celery), con gli annunci degli ultimi 7 giorni, una sola volta per utente: ogni raccolta costa chiamate Apify
 - **Frontend:** React come PWA (no pubblicazione store, no cache offline — solo reattività dell'API)
 - **Database:** PostgreSQL
@@ -38,7 +40,7 @@ Proposte nello Sprint 01, in vigore da qui in avanti:
 
 - **Struttura repo:** codice Django in `backend/`, PWA React in `frontend/`, deploy (`docker-compose*.yml`, `docker/`) alla radice, specifiche in `Docs/` (versioni superate in `Docs/archivio/`), schede sprint in `sprints/`.
 - **Progetto Django:** cartella di settings/config si chiama `config` (non il nome dell'app), con `config/settings.py` unico (niente split `base/dev/prod`: la differenza dev/prod passa da variabili d'ambiente e da `docker-compose.yml` vs `docker-compose.prod.yml`, non da moduli di settings diversi — coerente con "no over-engineering").
-- **App Django:** vivono in `backend/apps/<nome_app>/`, importate come `apps.<nome_app>` in `INSTALLED_APPS`. Un'app per dominio funzionale (`accounts`, `common`, `profiles`, `searches`, `jobs`, `cv`, `notifications`), non un'unica app monolitica né un'app per modello.
+- **App Django:** vivono in `backend/apps/<nome_app>/`, importate come `apps.<nome_app>` in `INSTALLED_APPS`. Un'app per dominio funzionale (`accounts`, `common`, `profiles`, `searches`, `jobs`, `cv`, `notifications`, dallo Sprint 90 `applications`), non un'unica app monolitica né un'app per modello.
 - **Migrazioni:** sempre generate e **committate** nel repository (mai in `.gitignore`); `makemigrations --check` deve restituire nessuna differenza prima di chiudere uno sprint che tocca i modelli.
 - **Config/segreti:** solo variabili d'ambiente (mai hardcoded), lette in `settings.py` con `os.environ.get(...)`; `.env.example` alla radice documenta le chiavi attese, `.env` reale mai committato.
 - **Docker:** un'unica immagine (`backend/Dockerfile`) condivisa da `web`/`worker`/`beat`, differenziati solo dal comando lanciato in `docker-compose.yml`.
@@ -97,7 +99,8 @@ Il redesign è documentato in `Docs/design/` (`README.md`, `DESIGN.md`, `SCREENS
   ruoli o aziende per ricerca** (chip, senza priorità: la fonte non rispetta l'ordine) e **tutto il
   paese** (solo Pro) al posto delle città. Ogni altro filtro di ricerca
   resta escluso
-- Non aggiungere stati del job oltre ai tre stabili (nuovo, CV generato, candidatura fatta) più il transitorio (CV in generazione)
+- Non aggiungere stati del job oltre ai tre stabili (nuovo, CV generato, candidatura fatta) più il transitorio (CV in generazione). Gli stati della **candidatura** (Sprint 90: Da completare, Da fare a mano, Inviata, Colloquio, Offerta, Rifiutata; `JobApplication.status`) sono un'altra cosa e non toccano questo vincolo: il job passa a "candidatura fatta" solo quando l'utente conferma l'invio
+- Non mandare le risposte standard delle candidature all'AI o a terzi senza aggiornare l'informativa; i **dati sensibili** (categorie protette, EEO) si salvano solo con il consenso separato e si cancellano alla revoca
 - Non far scalare due volte lo stesso massimale/credito per la stessa azione (vedi guardia di concorrenza sulla generazione CV, §5.2 tecniche)
 
 ## Workflow sprint

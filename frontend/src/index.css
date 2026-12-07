@@ -191,7 +191,9 @@
 /* Sprint 81: altezza reale della barra di tab (bordo 1 + padding 8 +
    voci 48 + padding inferiore max(8 px, area sicura)). */
 html.has-tabbar {
-  --app-tabbar: calc(57px + max(8px, env(safe-area-inset-bottom)));
+  /* Sprint 90: altezza misurata da AppShell (--app-tabbar-h), il valore fisso
+     vale solo prima della misura. */
+  --app-tabbar: var(--app-tabbar-h, calc(57px + max(8px, env(safe-area-inset-bottom))));
   --app-bottom-bar: var(--app-tabbar);
 }
 @media (min-width: 1024px) {

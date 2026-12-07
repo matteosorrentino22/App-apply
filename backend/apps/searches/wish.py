@@ -68,7 +68,7 @@ def save_wish(user, description, country, cities, is_active):
     altrimenti si aggiornano solo paese, città e stato. Le città contano come
     ricerche attive (Pro 50). Errori: `WishError` (messaggio per l'utente) e
     `services.PlanLimitExceeded`."""
-    if user.plan != User.Plan.PRO:
+    if not user.has_pro_features:
         raise WishError(_("Il lavoro dei desideri è incluso nel piano Pro."))
     description = (description or "").strip()
     if not description:
@@ -118,7 +118,7 @@ def deactivate_wish(user):
 
 def active_wish_description(user):
     """Descrizione da passare allo scoring: solo per i Pro con il desiderio attivo."""
-    if user.plan != User.Plan.PRO:
+    if not user.has_pro_features:
         return None
     wish = JobWish.objects.filter(user=user, is_active=True).only("description").first()
     return wish.description if wish else None

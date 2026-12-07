@@ -565,11 +565,12 @@ test('Esci da Impostazioni chiede conferma e chiude la sessione', async ({ page,
 })
 
 // Sprint 73: navigazione a 3 voci (SPEC-DELTA A1), 4 dallo Sprint 87 con
-// Ricerche (A21). Da 1024 px barra in alto; /home porta alla lista.
-test('navigazione a 4 voci in alto su desktop e /home reindirizza a /list', async ({ page, request, baseURL }) => {
+// Ricerche (A21), 5 dallo Sprint 90 con Candidature (A30). Da 1024 px barra
+// in alto; /home porta alla lista.
+test('navigazione a 5 voci in alto su desktop e /home reindirizza a /list', async ({ page, request, baseURL }) => {
   await loginAsSeededUser(page, request, baseURL)
   const nav = page.getByRole('navigation', { name: 'Navigazione principale' })
-  await expect(nav.getByRole('link')).toHaveText(['Jobs', 'Profilo', 'Ricerche', 'Impostazioni'])
+  await expect(nav.getByRole('link')).toHaveText(['Jobs', 'Candidature', 'Ricerche', 'Profilo', 'Impostazioni'])
   await expect(nav.getByRole('link', { name: 'Jobs' })).toHaveAttribute('aria-current', 'page')
 
   // Jobs resta la voce attiva anche nel dettaglio di un job.
@@ -587,11 +588,11 @@ test('navigazione a 4 voci in alto su desktop e /home reindirizza a /list', asyn
 
 test.describe('navigazione su mobile', () => {
   test.use({ viewport: { width: 390, height: 844 } })
-  test('barra di tab in basso con 4 voci e Raccogli raggiungibile dalla lista', async ({ page, request, baseURL }) => {
+  test('barra di tab in basso con 5 voci e Raccogli raggiungibile dalla lista', async ({ page, request, baseURL }) => {
     await loginAsSeededUser(page, request, baseURL)
     const tabs = page.getByRole('navigation', { name: 'Navigazione principale' })
     await expect(tabs).toHaveCount(1)
-    await expect(tabs.getByRole('link')).toHaveText(['Jobs', 'Profilo', 'Ricerche', 'Impostazioni'])
+    await expect(tabs.getByRole('link')).toHaveText(['Jobs', 'Candidature', 'Ricerche', 'Profilo', 'Impostazioni'])
     const box = await tabs.boundingBox()
     expect(box.y + box.height).toBeGreaterThan(830)
 
