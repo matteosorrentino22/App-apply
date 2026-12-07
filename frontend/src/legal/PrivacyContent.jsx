@@ -62,10 +62,13 @@ function PrivacyIt({ info, version, date, minAge }) {
             l'assistente AI, istruzioni che fornisci, preferiti, filtri salvati, stato delle candidature.
           </li>
           <li>
-            <strong>Candidature</strong> (piano Executive): stato di ogni candidatura e <strong>risposte standard</strong> che compili per i moduli di candidatura: autorizzazione al lavoro per paese, necessità di sponsorizzazione del visto, RAL attesa e (facoltativa) RAL attuale, preavviso, disponibilità a trasferirti e a viaggiare, modalità di lavoro preferita, indirizzo, link (portfolio, siti), patente, come hai conosciuto l'offerta, consenso alle selezioni future e risposte personalizzate. Servono solo a prepararti le risposte da copiare nei moduli: in questa versione non vengono inviate all'intelligenza artificiale né a terzi.
+            <strong>Candidature</strong> (piano Executive): stato di ogni candidatura e <strong>risposte standard</strong> che compili per i moduli di candidatura: autorizzazione al lavoro per paese, necessità di sponsorizzazione del visto, RAL attesa e (facoltativa) RAL attuale, preavviso, disponibilità a trasferirti e a viaggiare, modalità di lavoro preferita, indirizzo, link (portfolio, siti), patente, come hai conosciuto l'offerta, consenso alle selezioni future e risposte personalizzate. Servono a compilare i moduli di candidatura: le usa l'agente che compila i moduli per te (vedi i punti 4 e 5) e te le prepariamo da copiare quando la candidatura va fatta a mano.
           </li>
           <li>
             <strong>Dati sensibili delle candidature</strong> (facoltativi): appartenenza a categorie protette (L. 68/1999) e risposte alle domande su genere, origine, disabilità o stato di veterano che alcuni moduli chiedono. Sono dati particolari (art. 9 GDPR): li salviamo <strong>solo con il tuo consenso esplicito</strong>, separato dagli altri e revocabile in qualunque momento dalla pagina Risposte standard (base giuridica: art. 9, par. 2, lett. a GDPR). Senza consenso rispondiamo sempre "Preferisco non rispondere"; se lo revochi li cancelliamo subito.
+          </li>
+          <li>
+            <strong>Compilazione automatica delle candidature</strong> (piano Executive): indirizzo del modulo dell'azienda, piano di compilazione (campo, valore inserito e da quale dato viene), riepilogo che confermi prima dell'invio, risposte che dai alle domande del modulo e <strong>screenshot</strong> del modulo compilato e della pagina di conferma.
           </li>
           <li>
             <strong>Dati di terzi che inserisci o che compaiono nelle offerte:</strong> nome e profilo pubblico del
@@ -118,7 +121,7 @@ function PrivacyIt({ info, version, date, minAge }) {
         <p>
           L'app usa modelli di intelligenza artificiale (Claude, tramite il servizio Amazon Bedrock) per: estrarre il
           profilo dal CV caricato, valutare l'affinità delle offerte con il tuo profilo (punteggio, punti di forza e
-          lacune, modalità di lavoro dell'offerta), ricavare dalla descrizione del lavoro dei desideri le parole chiave della ricerca e segnalare le offerte molto vicine a quel lavoro, generare CV, lettere di presentazione e messaggi, e rispondere nella chat degli editor.
+          lacune, modalità di lavoro dell'offerta), ricavare dalla descrizione del lavoro dei desideri le parole chiave della ricerca e segnalare le offerte molto vicine a quel lavoro, generare CV, lettere di presentazione e messaggi, rispondere nella chat degli editor e, per il piano Executive, compilare i moduli di candidatura sui siti delle aziende.
         </p>
         <BulletList>
           <li>
@@ -135,6 +138,13 @@ function PrivacyIt({ info, version, date, minAge }) {
             AWS di Francoforte e, tramite i profili di inferenza «EU» di Amazon Bedrock, possono essere elaborate solo
             in regioni AWS situate nell'UE. Il fornitore del servizio non usa i dati inviati per addestrare i modelli.
           </li>
+          <li>
+            <strong>Compilazione dei moduli di candidatura</strong> (piano Executive): l'AI riceve il contenuto della
+            pagina del modulo, i dati del profilo, il CV e la cover letter generati per l'offerta e le risposte
+            standard (i dati sensibili solo con il tuo consenso) e decide come compilare i campi. Il modulo{' '}
+            <strong>non viene mai inviato senza la tua conferma</strong>: prima vedi il riepilogo di ciò che inviamo,
+            con la fonte di ogni valore.
+          </li>
         </BulletList>
       </Section>
 
@@ -150,6 +160,12 @@ function PrivacyIt({ info, version, date, minAge }) {
           <li>
             <strong>Elaborazione AI:</strong> Amazon Web Services (Amazon Bedrock), regione UE (Francoforte), con
             elaborazione limitata alle regioni AWS dell'UE.
+          </li>
+          <li>
+            <strong>Aziende a cui ti candidi</strong> (piano Executive): quando confermi l'invio, i dati del modulo
+            (dati di contatto, CV, cover letter, risposte) vanno all'azienda e al sistema che usa per le candidature
+            (es. Greenhouse, Lever, Workday), che li trattano come titolari autonomi secondo la loro informativa. Per
+            trovare il modulo leggiamo la pagina pubblica dell'annuncio su LinkedIn, senza inviare tuoi dati.
           </li>
           <li>
             <strong>Invio delle email di servizio:</strong> Google (Gmail) — l'indirizzo email e il contenuto del
@@ -191,6 +207,11 @@ function PrivacyIt({ info, version, date, minAge }) {
           <li>
             <strong>Account, profilo, offerte, documenti, bozze e chat:</strong> finché mantieni l'account. Se lo
             cancelli, li eliminiamo subito, insieme ai file (PDF e foto).
+          </li>
+          <li>
+            <strong>Screenshot e piano di compilazione delle candidature:</strong> 90 giorni dall'invio; per le
+            candidature non inviate, 30 giorni dall'ultimo aggiornamento. Il riepilogo resta finché resta la
+            candidatura.
           </li>
           <li>
             <strong>Copie di backup:</strong> sono conservate per 7 giorni e poi cancellate automaticamente; i dati
@@ -319,7 +340,10 @@ function PrivacyEn({ info, version, date, minAge }) {
             assistant, instructions you provide, favourites, saved filters, application status.
           </li>
           <li>
-            <strong>Applications</strong> (Executive plan): the status of each application and the <strong>standard answers</strong> you fill in for application forms: work authorisation per country, need for visa sponsorship, expected salary and (optional) current salary, notice period, willingness to relocate and to travel, preferred work mode, address, links (portfolio, websites), driving licence, how you heard about the offer, consent to future selections and custom answers. They are only used to prepare the answers you copy into the forms: in this version they are not sent to the artificial intelligence or to third parties.
+            <strong>Applications</strong> (Executive plan): the status of each application and the <strong>standard answers</strong> you fill in for application forms: work authorisation per country, need for visa sponsorship, expected salary and (optional) current salary, notice period, willingness to relocate and to travel, preferred work mode, address, links (portfolio, websites), driving licence, how you heard about the offer, consent to future selections and custom answers. They are used to fill in application forms: the agent that fills in the forms for you uses them (see points 4 and 5), and we prepare them for you to copy when the application has to be done by hand.
+          </li>
+          <li>
+            <strong>Automatic filling of applications</strong> (Executive plan): the address of the company's form, the filling plan (field, value entered and which data it comes from), the summary you confirm before sending, the answers you give to the form's questions and <strong>screenshots</strong> of the filled-in form and of the confirmation page.
           </li>
           <li>
             <strong>Sensitive application data</strong> (optional): membership of protected categories (Italian Law 68/1999) and answers to the questions on gender, origin, disability or veteran status that some forms ask. These are special categories of data (Art. 9 GDPR): we store them <strong>only with your explicit consent</strong>, separate from the rest and revocable at any time from the Standard answers page (legal basis: Art. 9(2)(a) GDPR). Without consent we always answer "Prefer not to say"; if you withdraw it we delete them immediately.
@@ -379,7 +403,7 @@ function PrivacyEn({ info, version, date, minAge }) {
       <Section title="4. Use of artificial intelligence">
         <p>
           The app uses artificial intelligence models (Claude, through the Amazon Bedrock service) to: extract the
-          profile from the uploaded CV, assess how well job offers match your profile (score, strengths and gaps, the offer's work mode), derive the search keywords from your dream job description and flag the offers that are very close to it, generate CVs, cover letters and messages, and reply in the editors' chat.
+          profile from the uploaded CV, assess how well job offers match your profile (score, strengths and gaps, the offer's work mode), derive the search keywords from your dream job description and flag the offers that are very close to it, generate CVs, cover letters and messages, reply in the editors' chat and, for the Executive plan, fill in application forms on company websites.
         </p>
         <BulletList>
           <li>
@@ -396,6 +420,13 @@ function PrivacyEn({ info, version, date, minAge }) {
             region and, through Amazon Bedrock's "EU" inference profiles, can only be processed in AWS regions located
             in the EU. The service provider does not use the data sent to train its models.
           </li>
+          <li>
+            <strong>Filling in application forms</strong> (Executive plan): the AI receives the content of the form
+            page, your profile data, the CV and cover letter generated for the offer and your standard answers
+            (sensitive data only with your consent) and decides how to fill in the fields. The form is{' '}
+            <strong>never sent without your confirmation</strong>: first you see the summary of what we send, with
+            the source of each value.
+          </li>
         </BulletList>
       </Section>
 
@@ -411,6 +442,12 @@ function PrivacyEn({ info, version, date, minAge }) {
           <li>
             <strong>AI processing:</strong> Amazon Web Services (Amazon Bedrock), EU region (Frankfurt), with
             processing limited to AWS regions in the EU.
+          </li>
+          <li>
+            <strong>Companies you apply to</strong> (Executive plan): when you confirm the submission, the form data
+            (contact details, CV, cover letter, answers) goes to the company and to the system it uses for
+            applications (e.g. Greenhouse, Lever, Workday), which process it as independent controllers under their
+            own privacy policy. To find the form we read the public job page on LinkedIn, without sending your data.
           </li>
           <li>
             <strong>Sending of service emails:</strong> Google (Gmail) — the email address and the content of the
@@ -452,6 +489,10 @@ function PrivacyEn({ info, version, date, minAge }) {
           <li>
             <strong>Account, profile, job offers, documents, drafts and chats:</strong> for as long as you keep your
             account. If you delete it, we erase them immediately, together with the files (PDFs and photos).
+          </li>
+          <li>
+            <strong>Application screenshots and filling plans:</strong> 90 days after submission; for applications
+            not sent, 30 days after the last update. The summary stays as long as the application.
           </li>
           <li>
             <strong>Backup copies:</strong> kept for 7 days and then automatically deleted; deleted data also

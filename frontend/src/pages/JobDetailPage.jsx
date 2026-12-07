@@ -478,9 +478,10 @@ export default function JobDetailPage() {
     job.is_archived
       ? { key: 'unarchive', label: t('jobs.restoreFromArchive'), icon: ArchiveRestore, onSelect: handleUnarchive }
       : { key: 'archive', label: t('jobs.archive'), icon: Archive, onSelect: handleArchive },
-    // Senza CV la barra mostra "Genera CV": "Segna candidatura fatta"
-    // (consentito anche senza CV, §4.10) resta raggiungibile da qui.
-    !hasCv && !applied
+    // "Segna candidatura fatta" (consentito anche senza CV, §4.10) sta qui
+    // per tutti i piani: in fondo restano "Genera CV" e "Candidati" senza
+    // CV, solo "Candidati" con il CV (Sprint 91, correzione dello Sprint 90).
+    !applied
       ? { key: 'mark', label: t('jobs.markApplicationDone'), icon: Send, onSelect: handleMarkApplicationDone, disabled: marking }
       : null,
   ].filter(Boolean)
@@ -630,16 +631,12 @@ export default function JobDetailPage() {
             {t('jobs.undoApplication')}
           </Button>
         ) : (
-          // Sprint 90 (mockup `detail-candidati`): accanto all'azione di
-          // prima, in secondario, il pulsante principale "Candidati".
+          // Sprint 90 (mockup `detail-candidati`): senza CV, "Genera CV" in
+          // secondario accanto a "Candidati"; con il CV solo "Candidati" a
+          // tutta larghezza (Sprint 91).
           <div className="flex gap-2.5">
-            <div className="min-w-0 flex-1">
-              {hasCv ? (
-                <Button variant="secondary" size="lg" className="w-full px-3" disabled={marking} onClick={handleMarkApplicationDone}>
-                  <Check className="h-5 w-5" aria-hidden="true" />
-                  {t('jobs.markApplicationDone')}
-                </Button>
-              ) : (
+            {hasCv ? null : (
+              <div className="min-w-0 flex-1">
                 <SplitButton
                   variant="secondary"
                   onClick={() => setGapSheetOpen(true)}
@@ -649,8 +646,8 @@ export default function JobDetailPage() {
                 >
                   {cvBusy ? t('jobs.generating') : t('jobs.generateCv')}
                 </SplitButton>
-              )}
-            </div>
+              </div>
+            )}
             <Button size="lg" className="min-w-0 flex-1 px-3" disabled={applying} onClick={handleApply} data-testid="job-apply">
               <Send className="h-5 w-5" aria-hidden="true" />
               {t('applications.apply')}

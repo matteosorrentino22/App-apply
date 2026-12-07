@@ -347,6 +347,10 @@ CELERY_TIMEZONE = TIME_ZONE
 # coerente con l'amministrazione via Admin già scelta per piani/credito/voucher
 # (02-specifiche-tecniche-v3.md §9) e verificabile senza un deploy.
 CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers:DatabaseScheduler"
+# Sprint 91: le candidature compilate dall'agente girano solo nel servizio
+# `worker-apply` (coda dedicata "apply", concorrenza 1: un browser alla
+# volta); il `worker` normale non legge questa coda.
+CELERY_TASK_ROUTES = {"apps.applications.tasks.run_application": {"queue": "apply"}}
 
 # Claude via AWS Bedrock — scoring, generazione CV, parsing del CV caricato
 # (02-specifiche-tecniche-v3.md §3.5). Non l'API Anthropic diretta: le
@@ -374,6 +378,25 @@ BEDROCK_SCORING_MODEL = os.environ.get(
 BEDROCK_CV_GENERATION_MODEL = os.environ.get(
     "BEDROCK_CV_GENERATION_MODEL", "eu.anthropic.claude-opus-5"
 )
+
+# Agente delle candidature (Sprint 91, SPEC-DELTA A32): compila i moduli
+# delle aziende con un browser (Playwright + Chromium) nel servizio
+# `worker-apply`. Modello scelto dal committente: Sonnet 5.5 (profilo UE),
+# da rivedere con i costi reali di Langfuse.
+BEDROCK_APPLY_MODEL = os.environ.get("BEDROCK_APPLY_MODEL", "eu.anthropic.claude-sonnet-5-5")
+# Candidature compilate dall'agente per utente al giorno (Europe/Rome):
+# oltre il massimale le candidature restano in coda per i giorni successivi.
+APPLY_DAILY_LIMIT = int(os.environ.get("APPLY_DAILY_LIMIT", "10"))
+# Memoria libera del server (MemAvailable) sotto cui il browser non parte:
+# la candidatura resta "In coda" e riprova ogni minuto, fino a 24 ore.
+APPLY_MIN_FREE_MEMORY_MB = int(os.environ.get("APPLY_MIN_FREE_MEMORY_MB", "1400"))
+APPLY_QUEUE_MAX_WAIT_HOURS = int(os.environ.get("APPLY_QUEUE_MAX_WAIT_HOURS", "24"))
+# Reti di sicurezza contro un agente che gira a vuoto (decisione del
+# committente: nessun limite tecnico stretto in fase di test, valori larghi).
+# 0 = spenta.
+APPLY_SAFETY_MAX_STEPS = int(os.environ.get("APPLY_SAFETY_MAX_STEPS", "300"))
+APPLY_SAFETY_MAX_MINUTES = int(os.environ.get("APPLY_SAFETY_MAX_MINUTES", "45"))
+APPLY_SAFETY_MAX_COST_USD = Decimal(os.environ.get("APPLY_SAFETY_MAX_COST_USD", "10"))
 
 # Observability delle chiamate AI su Langfuse (Sprint 89): ogni chiamata di
 # `apps.common.ai` diventa una generation con prompt, risposta, token, costo

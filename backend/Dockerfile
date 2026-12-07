@@ -29,6 +29,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+# Sprint 91: Chromium (con le sue librerie di sistema) per l'agente delle
+# candidature. Lo usa solo il servizio `worker-apply`: negli altri processi
+# resta su disco (circa +500 MB d'immagine) e non occupa memoria. Cartella
+# condivisa e leggibile dall'utente non privilegiato.
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN playwright install --with-deps chromium \
+    && chmod -R a+rX /ms-playwright \
+    && rm -rf /var/lib/apt/lists/*
+
 # Utente non privilegiato (Sprint 66) per web/worker/beat: una falla in un
 # parser (pdfminer, Pillow, lxml, WeasyPrint) non dà root nel container, e
 # il codice (di root) resta in sola lettura: scrivibili solo staticfiles e

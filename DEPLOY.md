@@ -16,11 +16,14 @@ Un unico VPS Linux (1 vCPU, ~4 GB RAM) con Docker Engine + plugin Compose. Tutto
 | `redis` | `redis:7-alpine` | Broker/result backend Celery (db 0/1) e cache Django condivisa (db 2: throttling, limite login admin, cache autocomplete) |
 | `web` | `./backend` | `migrate` + `collectstatic` all'avvio, poi `gunicorn --workers 4 --timeout 1800 --max-requests 300 --max-requests-jitter 60` |
 | `worker` | `./backend` (stessa immagine) | `celery worker` — concorrenza = n. CPU (oggi 1) |
+| `worker-apply` | `./backend` (stessa immagine) | Sprint 91: `celery worker -Q apply -c 1 --prefetch-multiplier 1`, solo la compilazione automatica delle candidature (un Chromium alla volta); `mem_limit: 1300m`, volume `media_data` per gli screenshot |
 | `beat` | `./backend` (stessa immagine) | `celery beat` con `DatabaseScheduler` (task schedulati salvati nel DB) |
 | `frontend-build` | `./frontend` | One-shot: `npm run build` della PWA nel volume `frontend_dist`, poi termina |
 | `caddy` | `caddy:2-alpine` | HTTPS automatico (Let's Encrypt) su `$DOMAIN`, reverse proxy `/api/*`, path dell'admin (`DJANGO_ADMIN_PATH`), `/accounts/*` → `web:8000`; serve direttamente `/static/*` e la PWA con fallback su `index.html`; **`/media/*` → 404** (il volume `media_data` non è montato in Caddy); header di sicurezza e access log (§8.1) |
 
-`web`, `worker` e `beat` girano come utente non privilegiato `app` (**uid 1000**, `backend/Dockerfile`, Sprint 66): codice di root in sola lettura, scrivibili solo `/app/staticfiles`, `/app/mediafiles` e `/app/backups` (volume `local_backups` dei backup locali, montato su `web` e `worker`, Sprint 67). Tutti i servizi hanno la rotazione dei log Docker (`json-file`, 5 × 10 MB per container).
+**Memoria con l'agente (Sprint 91).** Una sessione di Chromium usa 400–900 MB. Il task la apre solo se `MemAvailable` del VPS è almeno `APPLY_MIN_FREE_MEMORY_MB` (1400); altrimenti la candidatura resta In coda e si riprova ogni minuto, fino a `APPLY_QUEUE_MAX_WAIT_HOURS` (24), poi "Non riuscita". Se le candidature restano spesso in attesa (log del `worker-apply`: `waiting_memory`) il VPS va ingrandito (il committente è d'accordo). L'immagine del backend con Chromium pesa circa 2,5 GB (+1,7 GB): controllare lo spazio su disco prima della build (`df -h /`, `docker system df`).
+
+`web`, `worker`, `worker-apply` e `beat` girano come utente non privilegiato `app` (**uid 1000**, `backend/Dockerfile`, Sprint 66): codice di root in sola lettura, scrivibili solo `/app/staticfiles`, `/app/mediafiles` e `/app/backups` (volume `local_backups` dei backup locali, montato su `web` e `worker`, Sprint 67). Tutti i servizi hanno la rotazione dei log Docker (`json-file`, 5 × 10 MB per container).
 
 Perché `--timeout 1800` e 4 worker gunicorn: la **raccolta manuale** ("Collect now") esegue raccolta + scoring in sincrono dentro la richiesta HTTP (fino a ~100 job, scoring in parallelo con `SCORING_CONCURRENCY=5`); con il timeout di default i worker venivano uccisi a metà lasciando job senza punteggio (Sprint 45). Stesso rischio per generazione CV/cover letter (Sprint 44). Dallo Sprint 84 `--max-requests 300 --max-requests-jitter 60`: ogni worker riparte dopo 300–360 richieste, perché la sua memoria cresce nel tempo (il 2026-11-17, dopo 25 ore, `web` occupava 1,25 GiB con worker da 230 a 430 MB). Con worker sync la ripartenza avviene solo dopo aver finito la richiesta in corso: le operazioni lunghe non vengono interrotte; il jitter evita che i 4 worker ripartano insieme.
 
@@ -59,6 +62,7 @@ Copiare `.env.example` in `.env` alla radice del repo sul VPS e compilare. `.env
 | Database | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST=db`, `POSTGRES_PORT=5432` | |
 | Celery | `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND` | Redis del compose |
 | AI (Bedrock) | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_BEDROCK_REGION`, `BEDROCK_SCORING_MODEL`, `BEDROCK_CV_GENERATION_MODEL`, `BEDROCK_CV_PARSING_MODEL` | Scoring su Haiku 4.5, generazione e parsing su Opus 5. Dallo Sprint 67 **in UE**, come dichiarato nell'informativa: `AWS_BEDROCK_REGION=eu-central-1` e profili di inferenza `eu.anthropic.claude-haiku-4-5-20251001-v1:0` / `eu.anthropic.claude-opus-5` (instradamento solo verso regioni AWS dell'UE; vanno abilitati in Bedrock → Model access nella regione di Francoforte). Sono anche i default del codice. L'API Anthropic diretta non è più usata (dal 18/08/2026) |
+| Agente delle candidature (Sprint 91) | `BEDROCK_APPLY_MODEL` (`eu.anthropic.claude-sonnet-5-5`), `APPLY_DAILY_LIMIT` (10), `APPLY_MIN_FREE_MEMORY_MB` (1400), `APPLY_QUEUE_MAX_WAIT_HOURS` (24), `APPLY_SAFETY_MAX_STEPS` (300), `APPLY_SAFETY_MAX_MINUTES` (45), `APPLY_SAFETY_MAX_COST_USD` (10) | Facoltative, default tra parentesi. Il modello va abilitato in Bedrock come gli altri (verificato con una chiamata il 2026-12-07). Le `APPLY_SAFETY_*` sono reti contro i cicli, larghe per la fase di prova (0 = spenta). Si applicano ricreando anche `worker-apply` |
 | Observability AI (Langfuse) | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | Sprint 89. Con le due chiavi valorizzate ogni chiamata AI è una trace su Langfuse (prompt, risposta, token, costo, latenza); vuote = disattivato. `LANGFUSE_BASE_URL=https://cloud.langfuse.com` (regione UE). Chiavi dal progetto Langfuse → Settings → API Keys, mai nel repository |
 | Fonte offerte | `APIFY_API_TOKEN` | Unica variabile letta dal codice (altre varianti nel `.env` sono ignorate) |
 | Login Google | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | **Oggi vuote in produzione** → login Google non attivo e, dallo Sprint 67, pulsante nascosto (compare solo con `GOOGLE_OAUTH_CLIENT_ID` valorizzato). Non valorizzarle prima di aver completato il flusso (sessione → token, accettazioni legali) |
@@ -80,12 +84,12 @@ git pull                                   # oppure si lavora direttamente su ma
 docker compose -f docker-compose.prod.yml up -d --build
 ```
 
-`web` applica le migrazioni e `collectstatic` a ogni avvio; `frontend-build` ricompila la PWA nel volume e Caddy la serve subito. `web`, `worker` e `beat` condividono la stessa immagine: dopo una modifica al backend vanno ricostruiti **tutti e tre** (altrimenti il worker esegue codice vecchio).
+`web` applica le migrazioni e `collectstatic` a ogni avvio; `frontend-build` ricompila la PWA nel volume e Caddy la serve subito. `web`, `worker`, `worker-apply` (dallo Sprint 91) e `beat` condividono la stessa immagine: dopo una modifica al backend vanno ricostruiti **tutti** (altrimenti i worker eseguono codice vecchio).
 
 ### 4.2 Applicare una modifica a `.env`
 
 ```
-docker compose -f docker-compose.prod.yml up -d --force-recreate web worker beat
+docker compose -f docker-compose.prod.yml up -d --force-recreate web worker worker-apply beat
 ```
 
 Procedura completa con le verifiche in §7.6.
@@ -262,6 +266,21 @@ Migrazioni: `accounts/0015` (valore `executive` del piano), `jobs/0026` (`Job.ap
 3. **Verifiche:** `showmigrations applications` con le due migrazioni applicate; in Admin → Job applications tante righe `manual_mark` quanti i job "Candidatura fatta"; barra a 5 voci; con un utente Executive (§7.5) swipe a destra, "Generalo tu" che si spunta da solo (log del `worker`), risposte standard; Free e Pro vedono la sezione bloccata.
 4. **Ritorno indietro** (solo se necessario): `migrate applications zero`, `migrate jobs 0025`, `migrate accounts 0014` (prima riportare a `pro` gli eventuali utenti `executive`) e il codice della versione precedente.
 
+### 4.15 Rilascio dello Sprint 91 (candidatura automatica con agente)
+
+Migrazioni: `applications/0003_agent` (stati e campi dell'agente, solo schema), `applications/0004_dispatch_schedule` (task periodico "Candidature in coda (ogni 15 minuti)"), `jobs/0027` (tipo `job_application` dei `RunLog`). Nuova dipendenza **Playwright + Chromium** nell'immagine (circa +1,7 GB) e nuovo servizio **`worker-apply`**. Variabili nuove facoltative (§3). **Informativa 1.4**: al primo accesso tutti la riaccettano.
+
+1. **Spazio e memoria:** `df -h /` con almeno 5 GB liberi (build con la vecchia immagine ancora presente); nessuna raccolta in corso. **Backup** del database (§6) e coerenza dello stack (§4.3).
+2. Nel `.env`, se servono valori diversi dai default, le variabili `BEDROCK_APPLY_MODEL` e `APPLY_*`.
+3. **Build** (una alla volta, il VPS ha 1 vCPU): `docker compose -f docker-compose.prod.yml build web` (le altre usano la stessa immagine), poi `build frontend-build`.
+4. **Avvio:** `docker compose -f docker-compose.prod.yml up -d web worker worker-apply beat frontend-build`. Le migrazioni partono con il `web`; il `beat` legge il nuovo PeriodicTask da solo.
+5. **Verifiche:**
+   - coerenza dello stack (§4.3) anche per `worker-apply`; `docker compose -f docker-compose.prod.yml logs worker-apply` con `apply@… ready` e la coda `apply`;
+   - `docker compose -f docker-compose.prod.yml exec worker-apply python -c "from playwright.sync_api import sync_playwright; p=sync_playwright().start(); b=p.chromium.launch(); print(b.version); b.close(); p.stop()"` stampa la versione di Chromium;
+   - in Admin → Periodic tasks "Candidature in coda (ogni 15 minuti)" attivo;
+   - prima candidatura reale **solo da un account Executive di prova del committente**, su un annuncio scelto da lui: controllare che il link al modulo sia stato letto (Admin → Job applications, campo `form_host`), lo stato fino a "Pronta da inviare" e il costo della trace `apply_agent` in Langfuse. Il formato della pagina pubblica di LinkedIn da cui si legge il link non è stato verificato su una pagina reale prima del rilascio.
+6. **Ritorno indietro** (solo se necessario): fermare `worker-apply`, `migrate applications 0002` e `migrate jobs 0026` (le candidature negli stati dell'agente vanno prima riportate a `to_complete` o `manual_required` da Admin), codice della versione precedente.
+
 ## 5. Task schedulati (Celery Beat, `DatabaseScheduler`)
 
 Creati da migrazioni dati (modificabili da Django Admin → Periodic tasks):
@@ -271,6 +290,7 @@ Creati da migrazioni dati (modificabili da Django Admin → Periodic tasks):
 | Raccolte automatiche Pro — `apps.jobs.tasks.run_automatic_collections`: avvia nel worker la raccolta dei Pro con l'automatica attiva quando, nel loro fuso, arriva l'orario scelto (una volta per giorno locale; consuma la quota di una raccolta al giorno) | ogni 15 minuti | `jobs/0022_replace_nightly_cycle_schedule` (che ha tolto il ciclo notturno delle 02:00, `jobs/0003`) |
 | Promemoria di inattività (7 giorni) | ogni 15 minuti | `notifications/0002_schedule_notification_tasks` (la notifica mattutina della stessa migrazione è stata tolta da `notifications/0003`) |
 | Backup giornaliero database + media (S3 se configurato, altrimenti locale ruotato a 7 giorni) | 03:30 Europe/Rome | `common/0001_schedule_backup` |
+| Candidature in coda — `apps.applications.tasks.dispatch_queued_applications` (Sprint 91): manda al `worker-apply` le candidature in coda del giorno o perse dalla coda, avvia quelle pronte, chiude le compilazioni ferme da 2 ore, cancella screenshot e piani scaduti (90/30 giorni) | ogni 15 minuti | `applications/0004_dispatch_schedule` |
 
 ## 6. Backup e ripristino
 
@@ -372,6 +392,7 @@ Un `restart` **non basta**: i container leggono `.env` solo quando vengono creat
 - Vulnerabilità note delle dipendenze (controllo manuale periodico): `docker compose -f docker-compose.prod.yml run --rm --no-deps --user root web sh -c "pip install -q pip-audit && pip-audit"` e, in `frontend/`, `npm audit --omit=dev`.
 - Esiti di raccolta, scoring, generazioni e chat: modello `RunLog` (Django Admin), con `task_type`, `status`, `message`. Dettaglio di ogni chiamata AI (prompt, risposta, token, costo, tentativi falliti): Langfuse → Tracing, filtrando per nome (`scoring`, `cv_generation`…) o per id utente (Sprint 89).
 - PDF generato ma "pagina bianca" al download: quasi sempre stack misto dev/prod (§4.3).
+- Candidature automatiche (Sprint 91): stato, motivo, errore tecnico, passi e costo in Admin → Job applications; esito di ogni esecuzione nei `RunLog` `job_application`; dettaglio delle chiamate AI in Langfuse (`apply_agent`). Candidature ferme "In coda": log del `worker-apply` (`waiting_memory` = memoria libera sotto `APPLY_MIN_FREE_MEMORY_MB`; nessun log = servizio fermo o coda non raggiungibile, le riprende il task ogni 15 minuti). Un "Invio non confermato dal sito" non va mai rimandato da Admin: l'utente controlla l'email dell'azienda.
 - Email di servizio (Sprint 67) non arrivate: log del worker (`docker compose -f docker-compose.prod.yml logs --tail 200 worker`): "Email non configurata" = credenziali mancanti nel `.env`; errori SMTP di autenticazione = password per le app errata o revocata. I task ritentano 3 volte sugli errori di rete. Un utente che non trova l'email di verifica può chiederne un'altra dal login (3 all'ora per indirizzo); in alternativa, da Django Admin → Users, spuntare `email_verified`.
 - Utente che non vuole accettare la nuova versione di informativa/termini: dalla schermata di accettazione può comunque esportare i dati o eliminare l'account. Il registro delle accettazioni è in Django Admin → Legal acceptances (sola lettura).
 - Richieste sui dati da parte di un utente (accesso, cancellazione): l'utente le fa da solo da Impostazioni ("Esporta i miei dati", "Elimina account"). Anche eliminare un utente da Django Admin (o da shell con `user.delete()`) cancella tutte le sue righe, i suoi file su disco e il testo dei suoi `RunLog` (segnali di `apps/accounts/signals.py`); solo l'email di conferma parte esclusivamente dalla cancellazione fatta dall'utente.

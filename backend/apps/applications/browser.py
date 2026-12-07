@@ -1,0 +1,337 @@
+# Browser dell'agente delle candidature (Sprint 91, proposta §6–§8):
+# Playwright + Chromium headless nel servizio `worker-apply`, un browser alla
+# volta, contesto pulito a ogni esecuzione (nessun cookie salvato, nessun
+# login). Tutte le richieste passano dal controllo SSRF di `netguard`; i
+# documenti (pagine e iframe) solo verso i domini del modulo, con i
+# reindirizzamenti seguiti un passo alla volta (il route di Playwright non
+# vede i reindirizzamenti) e i download, i service worker e i permessi
+# disattivati.
+#
+# Nessuna query al database qui dentro: il ciclo di Playwright gira nel
+# thread e Django rifiuterebbe l'ORM ("async context"). Chi usa la sessione
+# legge i dati prima e scrive dopo.
+import logging
+import re
+import time
+from pathlib import Path
+from urllib.parse import urljoin, urlsplit
+
+from django.conf import settings
+
+from .netguard import host_matches, is_public_url, registrable_domain
+
+logger = logging.getLogger(__name__)
+
+SNAPSHOT_JS = (Path(__file__).with_name("snapshot.js")).read_text()
+NAVIGATION_TIMEOUT_MS = 45_000
+ACTION_TIMEOUT_MS = 10_000
+MAX_REDIRECTS = 10
+
+# Domini degli ATS più diffusi: un modulo aperto su un sito dell'azienda può
+# stare in un iframe o reindirizzare a uno di questi.
+KNOWN_ATS_DOMAINS = (
+    "greenhouse.io", "lever.co", "myworkdayjobs.com", "myworkday.com", "workday.com", "smartrecruiters.com",
+    "ashbyhq.com", "workable.com", "recruitee.com", "personio.de", "personio.com", "teamtailor.com",
+    "bamboohr.com", "jobvite.com", "icims.com", "successfactors.com", "successfactors.eu", "taleo.net",
+    "oraclecloud.com", "breezy.hr", "jazzhr.com", "applytojob.com", "join.com", "inrecruiting.com",
+    "zohorecruit.com", "zohorecruit.eu", "softgarden.io", "rippling.com", "pinpointhq.com", "comeet.com",
+)
+ATS_NAMES = {
+    "greenhouse.io": "Greenhouse", "lever.co": "Lever", "myworkdayjobs.com": "Workday", "myworkday.com": "Workday",
+    "workday.com": "Workday", "smartrecruiters.com": "SmartRecruiters", "ashbyhq.com": "Ashby",
+    "workable.com": "Workable", "recruitee.com": "Recruitee", "personio.de": "Personio", "personio.com": "Personio",
+    "teamtailor.com": "Teamtailor", "bamboohr.com": "BambooHR", "jobvite.com": "Jobvite", "icims.com": "iCIMS",
+    "successfactors.com": "SuccessFactors", "successfactors.eu": "SuccessFactors", "taleo.net": "Taleo",
+    "oraclecloud.com": "Oracle", "inrecruiting.com": "InRecruiting", "softgarden.io": "softgarden",
+}
+# Nomi dei servizi compose: anche se un reindirizzamento di una risorsa
+# sfuggisse al controllo, il browser non li risolve.
+HOST_RESOLVER_RULES = ",".join(
+    f"MAP {name} ~NOTFOUND" for name in ("db", "redis", "web", "worker", "worker-apply", "beat", "caddy", "frontend", "localhost")
+)
+BLOCKED_RESOURCES = {"media", "websocket", "eventsource", "manifest"}
+THANKS_RE = re.compile(
+    r"thank you|thanks for applying|application (has been )?(received|submitted)|we('| ha)ve received|"
+    r"grazie per (la tua|aver)|candidatura (è stata )?(inviata|ricevuta)|abbiamo ricevuto|"
+    r"vielen dank|bewerbung (ist )?eingegangen|merci pour votre candidature|gracias por (tu|su) (candidatura|solicitud)",
+    re.I,
+)
+
+
+def ats_name(host):
+    for domain, name in ATS_NAMES.items():
+        if host_matches(host, (domain,)):
+            return name
+    return ""
+
+
+class FormBlocked(Exception):
+    """Pagina non raggiungibile o fuori dai domini permessi."""
+
+
+class ElementNotFound(Exception):
+    pass
+
+
+def _allowed_private_hosts():
+    # Solo per i test con moduli finti in locale (mai in produzione).
+    return set(getattr(settings, "APPLY_ALLOW_PRIVATE_HOSTS", ()) or ())
+
+
+def request_allowed(url):
+    host = (urlsplit(url).hostname or "").lower()
+    if host and host in _allowed_private_hosts():
+        return True
+    return is_public_url(url)
+
+
+class FormSession:
+    """Una sessione del browser su un modulo. Uso:
+
+    with FormSession(form_url) as session:
+        snapshot = session.snapshot()
+    """
+
+    def __init__(self, start_url):
+        self.start_url = start_url
+        host = (urlsplit(start_url).hostname or "").lower()
+        self.allowed_domains = {registrable_domain(host), host, *KNOWN_ATS_DOMAINS}
+        self.blocked = []
+        self._opening = False
+        self._redirects = 0
+        self._playwright = None
+        self._browser = None
+        self.page = None
+
+    # -- ciclo di vita ---------------------------------------------------
+    def __enter__(self):
+        from playwright.sync_api import sync_playwright
+
+        self._playwright = sync_playwright().start()
+        self._browser = self._playwright.chromium.launch(
+            headless=True,
+            args=[
+                "--disable-dev-shm-usage",
+                "--disable-gpu",
+                "--no-first-run",
+                "--disable-extensions",
+                "--disable-background-networking",
+                "--disable-sync",
+                "--metrics-recording-only",
+                "--mute-audio",
+                f"--host-resolver-rules={HOST_RESOLVER_RULES}",
+            ],
+        )
+        context = self._browser.new_context(
+            accept_downloads=False,
+            service_workers="block",
+            permissions=[],
+            viewport={"width": 1280, "height": 1600},
+            java_script_enabled=True,
+            bypass_csp=False,
+            ignore_https_errors=False,
+        )
+        context.set_default_timeout(ACTION_TIMEOUT_MS)
+        context.set_default_navigation_timeout(NAVIGATION_TIMEOUT_MS)
+        context.route("**/*", self._guard)
+        # Finestre nuove (target=_blank, window.open): si chiudono; se
+        # puntano a un dominio permesso si apre lo stesso indirizzo qui.
+        context.on("page", self._on_new_page)
+        self.page = context.new_page()
+        self.page.on("dialog", lambda dialog: dialog.dismiss())
+        return self
+
+    def __exit__(self, *exc):
+        try:
+            if self._browser is not None:
+                self._browser.close()
+        finally:
+            if self._playwright is not None:
+                self._playwright.stop()
+        return False
+
+    def _on_new_page(self, new_page):
+        if self.page is None or new_page is self.page:
+            return
+        target = new_page.url
+        try:
+            new_page.close()
+        except Exception:
+            pass
+        if target and target != "about:blank" and self._document_allowed(target):
+            self.goto(target)
+
+    # -- rete ------------------------------------------------------------
+    def _document_allowed(self, url):
+        host = (urlsplit(url).hostname or "").lower()
+        return request_allowed(url) and (host_matches(host, self.allowed_domains) or host in _allowed_private_hosts())
+
+    def _guard(self, route):
+        request = route.request
+        url = request.url
+        if url.startswith(("data:", "blob:", "about:")):
+            return route.continue_()
+        if request.resource_type in BLOCKED_RESOURCES or not request_allowed(url):
+            self.blocked.append(urlsplit(url).hostname or url[:60])
+            return route.abort("blockedbyclient")
+        if request.resource_type != "document":
+            return route.continue_()
+        if not self._document_allowed(url):
+            self.blocked.append(urlsplit(url).hostname or url[:60])
+            return route.abort("blockedbyclient")
+        # Documento: la richiesta la fa Playwright senza seguire i
+        # reindirizzamenti, così ogni passo torna qui ed è controllato.
+        try:
+            response = route.fetch(max_redirects=0)
+        except Exception:
+            return route.abort("failed")
+        location = response.headers.get("location")
+        if 300 <= response.status < 400 and location:
+            target = urljoin(url, location)
+            if not request_allowed(target):
+                self.blocked.append(urlsplit(target).hostname or target[:60])
+                return route.abort("blockedbyclient")
+            # Durante l'apertura del link (spesso un link di tracciamento) i
+            # reindirizzamenti fissano i domini del modulo; dopo, no.
+            if self._opening:
+                self._redirects += 1
+                if self._redirects > MAX_REDIRECTS:
+                    return route.abort("blockedbyclient")
+                host = (urlsplit(target).hostname or "").lower()
+                self.allowed_domains.update({host, registrable_domain(host)})
+        return route.fulfill(response=response)
+
+    # -- navigazione -----------------------------------------------------
+    def goto(self, url):
+        try:
+            self.page.goto(url, wait_until="domcontentloaded")
+        except Exception as exc:
+            raise FormBlocked(str(exc)[:200]) from exc
+        self.settle()
+        if not self._document_allowed(self.page.url):
+            raise FormBlocked("dominio non permesso")
+
+    def open(self):
+        self._opening = True
+        try:
+            self.goto(self.start_url)
+        finally:
+            self._opening = False
+
+    def settle(self, timeout_ms=5000):
+        try:
+            self.page.wait_for_load_state("networkidle", timeout=timeout_ms)
+        except Exception:
+            pass
+        time.sleep(0.3)
+
+    # -- lettura della pagina --------------------------------------------
+    def _frames(self):
+        frames = [self.page.main_frame]
+        for frame in self.page.frames:
+            if frame is self.page.main_frame:
+                continue
+            if frame.url and self._document_allowed(frame.url):
+                frames.append(frame)
+        return frames
+
+    def snapshot(self):
+        """Campi e pulsanti di pagina e iframe del modulo, uniti."""
+        merged = None
+        for index, frame in enumerate(self._frames()):
+            try:
+                data = frame.evaluate(SNAPSHOT_JS, f"f{index}")
+            except Exception:
+                continue
+            if merged is None:
+                merged = data
+                continue
+            merged["fields"].extend(data["fields"])
+            merged["buttons"].extend(data["buttons"])
+            merged["errors"].extend(data["errors"])
+            merged["has_password"] = merged["has_password"] or data["has_password"]
+            merged["captcha"] = merged["captcha"] or data["captcha"]
+            if len(merged["text"]) < 2500:
+                merged["text"] = (merged["text"] + " " + data["text"])[:2500]
+        return merged or {"url": self.page.url, "title": "", "headings": [], "fields": [], "buttons": [], "errors": [], "has_password": False, "captcha": "", "text": ""}
+
+    def _locator(self, element_id):
+        for frame in self._frames():
+            locator = frame.locator(f'[data-aa-id="{element_id}"]')
+            if locator.count():
+                return frame, locator.first
+        raise ElementNotFound(element_id)
+
+    # -- azioni ----------------------------------------------------------
+    def fill(self, element_id, value, kind="text"):
+        frame, locator = self._locator(element_id)
+        if kind == "combobox":
+            locator.click()
+            locator.fill(value)
+            time.sleep(0.8)
+            option = frame.locator('[role="option"]').filter(has_text=value).first
+            if option.count():
+                option.click()
+            else:
+                locator.press("Enter")
+            return
+        if locator.evaluate("el => el.isContentEditable"):
+            locator.click()
+            locator.press("Control+A")
+            locator.type(value)
+            return
+        locator.fill(value)
+
+    def select(self, element_id, option, kind="select"):
+        frame, locator = self._locator(element_id)
+        if kind == "radio":
+            name = locator.get_attribute("name")
+            radios = frame.locator(f'input[type="radio"][name="{name}"]') if name else locator
+            for index in range(radios.count()):
+                radio = radios.nth(index)
+                label = radio.evaluate(
+                    "el => ((el.labels && el.labels[0] && el.labels[0].innerText) || el.value || '').replace(/\\s+/g, ' ').trim()"
+                )
+                if label.lower() == option.lower() or (option.lower() in label.lower() and len(option) > 2):
+                    radio.check(force=True)
+                    return
+            raise ElementNotFound(f"{element_id}: {option}")
+        if kind == "combobox":
+            return self.fill(element_id, option, kind="combobox")
+        try:
+            locator.select_option(label=option)
+        except Exception:
+            locator.select_option(value=option)
+
+    def check(self, element_id, checked=True):
+        _, locator = self._locator(element_id)
+        locator.set_checked(checked, force=True)
+
+    def upload(self, element_id, path):
+        _, locator = self._locator(element_id)
+        locator.set_input_files(path)
+
+    def click(self, element_id):
+        _, locator = self._locator(element_id)
+        url_before = self.page.url
+        locator.click()
+        self.settle()
+        return self.page.url != url_before
+
+    def screenshot(self):
+        try:
+            return self.page.screenshot(full_page=True, type="png")
+        except Exception:
+            logger.warning("Screenshot del modulo non riuscito")
+            return b""
+
+    def looks_confirmed(self, snapshot, url_before):
+        """Dopo il clic di invio: testo di ringraziamento o un indirizzo da
+        conferma, e nessun errore di validazione visibile."""
+        if snapshot["errors"]:
+            return False
+        text = " ".join([snapshot["title"], *snapshot["headings"], snapshot["text"]])
+        if THANKS_RE.search(text):
+            return True
+        path = urlsplit(snapshot["url"]).path.lower()
+        return snapshot["url"] != url_before and any(word in path for word in ("thank", "confirm", "success", "submitted", "grazie"))

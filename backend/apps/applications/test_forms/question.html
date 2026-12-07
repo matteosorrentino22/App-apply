@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Apply — Acme</title></head>
+<body><h1>Application</h1>
+<form onsubmit="event.preventDefault(); document.body.innerHTML = '<h1>Application received</h1>'">
+  <label for="first">First name *</label><input id="first" name="first_name" required>
+  <label for="resume">Resume *</label><input id="resume" name="resume" type="file" required>
+  <label for="sap">How many years of experience do you have with SAP S/4HANA? *</label><input id="sap" name="sap" required>
+  <button type="submit">Submit</button>
+</form></body></html>

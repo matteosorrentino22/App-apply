@@ -3,10 +3,14 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test, expect } from '@playwright/test'
 
-// Sezione Candidature (Sprint 90, SPEC-DELTA A29–A33): solo Executive.
+// Sezione Candidature (Sprint 90–91, SPEC-DELTA A29–A34): solo Executive.
 // Free e Pro: swipe a destra e "Candidati" aprono l'invito, la sezione è
 // bloccata. Executive: swipe a destra con avviso e Annulla, azioni,
 // risposte standard con consenso ai dati sensibili, invio a mano, esito.
+// Sprint 91: i job di prova non hanno un modulo dell'azienda (apply_type
+// vuoto), quindi sono "Da fare a mano"; le schermate dell'agente si provano
+// con stati finti (`set_e2e_application`): nessun browser, nessuna AI,
+// nessun invio reale.
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const BACKEND_DIR = path.resolve(__dirname, '../../backend')
@@ -104,7 +108,7 @@ test('Executive: swipe a destra con Annulla, azioni, risposte standard, invio a 
   await expect(cards.first()).toContainText('4 azioni')
   await cards.first().getByRole('link', { name: 'Project Manager' }).click()
   await expect(page).toHaveURL(/\/applications\/\d+$/)
-  await expect(page.getByTestId('application-status')).toHaveText('Da completare')
+  await expect(page.getByTestId('application-status')).toHaveText('Da fare a mano')
   await expect(page.getByTestId('application-pending')).toHaveText('4 azioni da fare')
 
   // Cover letter non richiesta dal modulo: "Salta".
@@ -179,4 +183,64 @@ test('Executive: "Candidati" dal dettaglio apre la candidatura; swipe a sinistra
   // Il job resta tra i Jobs.
   await page.goto('/list')
   await expect(cardFor(page, 'Backend Developer')).toBeVisible()
+})
+
+test('Dettaglio con il CV: in fondo solo "Candidati", "Segna candidatura fatta" nel menu ⋯', async ({ page, request, baseURL }) => {
+  await loginSeeded(page, request, baseURL, 'executive')
+  // Il seed non crea il PDF: la risposta del dettaglio lo simula.
+  await page.route(/\/api\/jobs\/\d+\/$/, async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    await route.fulfill({ response, json: { ...body, cv_pdf_url: '/files/cv/finto.pdf' } })
+  })
+  await cardFor(page, 'Backend Developer').getByRole('link', { name: 'Backend Developer' }).click()
+  const bar = page.getByTestId('action-bar')
+  await expect(bar.getByTestId('job-apply')).toBeVisible()
+  await expect(bar.getByRole('button', { name: 'Genera CV' })).toHaveCount(0)
+  await expect(bar.getByRole('button', { name: 'Segna candidatura fatta' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Altre azioni', exact: true }).click()
+  await expect(page.getByRole('menuitem', { name: 'Segna candidatura fatta' })).toBeVisible()
+})
+
+test('Executive: schermate della compilazione automatica (stati finti)', async ({ page, request, baseURL }) => {
+  test.setTimeout(120000)
+  const email = await loginSeeded(page, request, baseURL, 'executive')
+  python(['set_e2e_application', email, 'Backend Developer', '--status=queued_later'])
+  python(['set_e2e_application', email, 'Project Manager', '--status=needs_input'])
+
+  // Filtri: il numero è separato dall'etichetta.
+  await page.goto('/applications')
+  await expect(page.getByTestId('applications-count-in_progress')).toHaveText('1')
+  await expect(page.getByRole('button', { name: /^In corso/ })).toBeVisible()
+
+  // In coda per un giorno successivo (oltre le 10 del giorno).
+  await page.getByRole('button', { name: /^In corso/ }).click()
+  await page.getByTestId('application-card').getByRole('link', { name: 'Backend Developer' }).click()
+  await expect(page.getByTestId('application-status')).toHaveText('In coda')
+  await expect(page.getByTestId('application-agent-progress')).toContainText('In coda: parte il')
+
+  // Servono risposte: domande del modulo, invio abilitato solo se complete.
+  await page.goto('/applications')
+  await page.getByTestId('application-card').filter({ hasText: 'Project Manager' }).getByRole('link', { name: 'Project Manager' }).click()
+  await expect(page.getByTestId('application-status')).toHaveText('Servono risposte')
+  await expect(page.getByTestId('application-question')).toHaveCount(2)
+  const submit = page.getByTestId('application-questions-submit')
+  await expect(submit).toBeDisabled()
+  await page.getByTestId('application-question').first().getByRole('textbox').fill('3')
+  await page.getByRole('radiogroup', { name: 'Sei disponibile a lavorare su turni?' }).getByText('Sì').click()
+  await expect(submit).toBeEnabled()
+
+  // Pronta da inviare: riepilogo con le fonti; Annulla la passa a mano
+  // (non si preme mai "Invia candidatura" nei test).
+  python(['set_e2e_application', email, 'Project Manager', '--status=ready_to_submit'])
+  await page.reload()
+  await expect(page.getByTestId('application-status')).toHaveText('Pronta da inviare')
+  const summary = page.getByTestId('application-summary')
+  await expect(summary.getByTestId('application-summary-row')).toHaveCount(5)
+  await expect(summary).toContainText('[RAL ATTESA]')
+  await summary.getByRole('button', { name: /Vedi tutti/ }).click()
+  await expect(summary.getByTestId('application-summary-row')).toHaveCount(6)
+  await expect(page.getByTestId('application-send')).toBeVisible()
+  await page.getByTestId('action-bar').getByRole('button', { name: 'Annulla' }).click()
+  await expect(page.getByTestId('application-status')).toHaveText('Da fare a mano')
 })

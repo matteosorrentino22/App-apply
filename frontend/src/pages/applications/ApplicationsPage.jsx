@@ -14,9 +14,9 @@ import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { FilterPill } from '@/components/ui/pill'
 import { Spinner } from '@/components/ui/spinner'
-import { FILTERS, STATUS_BADGE, isSent } from './applicationStatus'
+import { FILTERS, STATUS_BADGE, agentWorking, isSent } from './applicationStatus'
 
-// Sezione Candidature (Sprint 90, SPEC-DELTA A29–A30, mockup
+// Sezione Candidature (Sprint 90–91, SPEC-DELTA A29–A32, mockup
 // `candidature-lista`; per Free e Pro `candidature-bloccata`). In cima le
 // Risposte standard, poi i filtri e le card piccole con stato e "N azioni".
 // Swipe a sinistra su una card = rimuovi, con Annulla.
@@ -53,9 +53,24 @@ function cardHint(application, t, lang) {
       ? t('applications.sentOn').replace('{date}', formatShortDate(application.submitted_at, lang))
       : t(`applications.status_${application.status}`)
   }
-  if (application.manual_reason === 'easy_apply') return t('applications.hintEasyApply')
+  // Sprint 91: stati dell'agente.
+  if (application.status === 'queued') {
+    return application.starts_later
+      ? t('applications.hintQueuedOn').replace('{date}', formatShortDate(application.run_date, lang))
+      : t('applications.hintQueued')
+  }
+  if (application.status === 'running') {
+    return application.progress_page > 0
+      ? t('applications.hintRunningPage').replace('{page}', application.progress_page)
+      : t('applications.hintRunning')
+  }
+  if (application.status === 'submitting') return t('applications.hintSubmitting')
+  if (application.status === 'needs_input') return t('applications.hintNeedsInput')
+  if (application.status === 'ready_to_submit') return t('applications.hintReadyToSubmit')
+  if (application.status === 'failed') return t('applications.hintFailed')
+  if (application.status === 'manual_required') return t(`applications.hintManual_${application.manual_reason}`)
   const missing = application.actions.find((action) => !action.done)
-  if (!missing) return t('applications.hintReady')
+  if (!missing || missing.key === 'agent') return application.uses_agent ? t('applications.hintAgentStarts') : t('applications.hintReady')
   if (missing.key === 'cv' && missing.generating) return t('applications.hintCvGenerating')
   return t(`applications.hint_${missing.key}`)
 }
@@ -117,9 +132,14 @@ function ExecutiveView() {
     load()
   }, [load])
 
-  // Un CV "Generalo tu" in background si spunta da solo: finché c'è una
-  // generazione in corso la lista si ricarica ogni 10 secondi.
-  const generating = Boolean(data?.applications.some((item) => item.actions.some((action) => action.generating)))
+  // Un CV "Generalo tu" in background si spunta da solo e l'agente va
+  // avanti da solo (Sprint 91): finché c'è qualcosa in corso la lista si
+  // ricarica ogni 10 secondi.
+  const generating = Boolean(
+    data?.applications.some(
+      (item) => item.actions.some((action) => action.generating) || (agentWorking(item) && !item.starts_later),
+    ),
+  )
   useEffect(() => {
     if (!generating) return undefined
     const timer = setInterval(load, 10000)
@@ -183,8 +203,13 @@ function ExecutiveView() {
 
       <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1" role="group" aria-label={t('applications.filtersLabel')}>
         {FILTERS.map((item) => (
-          <FilterPill key={item.key} pressed={filter === item.key} onClick={() => setFilter(item.key)} className="shrink-0">
-            {t(`applications.filter_${item.key}`)} <span className="opacity-80">{counts[item.key]}</span>
+          // Sprint 91 (correzione dello Sprint 90): numero staccato
+          // dall'etichetta e un po' più tenue, come nel mockup ("Da fare 3").
+          <FilterPill key={item.key} pressed={filter === item.key} onClick={() => setFilter(item.key)} className="shrink-0 gap-1.5">
+            <span>{t(`applications.filter_${item.key}`)}</span>
+            <span className="font-semibold tabular-nums opacity-70" data-testid={`applications-count-${item.key}`}>
+              {counts[item.key]}
+            </span>
           </FilterPill>
         ))}
       </div>

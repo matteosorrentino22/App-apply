@@ -67,17 +67,25 @@ class ExecutivePlanTests(APITestCase):
 
 class ApplicationFlowTests(APITestCase):
     def setUp(self):
+        # Mai la rete nei test: la lettura del link al modulo (Sprint 91) è simulata.
+        patcher = patch("apps.applications.services._read_form_link", return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.user = _user("flow90@example.com")
         self.client.force_authenticate(self.user)
         self.job = _job(self.user, apply_type="external")
 
     def test_create_actions_and_idempotent_swipe(self):
-        first = self.client.post(f"/api/jobs/{self.job.pk}/application/")
-        again = self.client.post(f"/api/jobs/{self.job.pk}/application/")
+        # Sprint 91: senza link al modulo (lettura dalla pagina LinkedIn
+        # fallita) la candidatura è da fare a mano, con le azioni dello
+        # Sprint 90 (cover letter facoltativa e invio a mano).
+        with patch("apps.applications.services._read_form_link", return_value=None):
+            first = self.client.post(f"/api/jobs/{self.job.pk}/application/")
+            again = self.client.post(f"/api/jobs/{self.job.pk}/application/")
         self.assertEqual((first.status_code, again.status_code), (201, 200))
         # "Annulla" solo per la candidatura appena creata.
         self.assertEqual((first.data["created"], again.data["created"]), (True, False))
-        self.assertEqual(first.data["status"], "to_complete")
+        self.assertEqual((first.data["status"], first.data["manual_reason"]), ("manual_required", "no_form_link"))
         self.assertEqual([a["key"] for a in first.data["actions"]], ["answers", "cv", "cover_letter", "send"])
         self.assertEqual(first.data["pending_actions"], 4)
         self.client.put("/api/application-answers/", ANSWERS, format="json")

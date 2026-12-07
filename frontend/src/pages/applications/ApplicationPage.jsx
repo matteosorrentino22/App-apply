@@ -4,8 +4,12 @@ import { Check, ChevronLeft, Copy, Download, ExternalLink, FileText, Loader2 } f
 import { useLanguage } from '../../i18n/LanguageContext'
 import { useAuth } from '../../auth/AuthContext'
 import {
+  answerApplicationQuestions,
+  cancelApplicationAgent,
   confirmApplicationSubmitted,
   deleteApplication,
+  retryApplication,
+  sendApplication,
   fetchApplication,
   fetchApplicationAnswers,
   setApplicationOutcome,
@@ -27,15 +31,17 @@ import { Modal, ModalActions, ModalContent, ModalDescription, ModalTitle } from 
 import { SegmentedControl } from '@/components/ui/segmented'
 import { Sheet, SheetBody, SheetContent, SheetFooter, SheetHeader } from '@/components/ui/sheet'
 import { Spinner } from '@/components/ui/spinner'
-import { STATUS_BADGE, isSent } from './applicationStatus'
+import { STATUS_BADGE, agentWorking, isSent } from './applicationStatus'
+import { AgentProgress, QuestionsView, ReadyView } from './AgentViews'
 import { answerRows } from './answerRows'
 
-// Una candidatura (Sprint 90, SPEC-DELTA A31 e A33; mockup
+// Una candidatura (Sprint 90–91, SPEC-DELTA A31–A33; mockup
 // `candidatura-azioni`, `candidatura-cv-in-generazione`,
 // `candidatura-a-mano-pacchetto`, `candidatura-a-mano-conferma`,
-// `candidatura-inviata`). Azioni numerate da un tocco; nello Sprint 90 l'invio
-// si fa sempre a mano: pacchetto pronto, "Apri il modulo" e al ritorno
-// nell'app "Hai inviato la candidatura?".
+// `candidatura-inviata`). Azioni numerate da un tocco. Dallo Sprint 91 i
+// moduli esterni li compila l'agente (schermate in AgentViews.jsx); a mano
+// restano Easy Apply, login, captcha e moduli non compilabili: pacchetto
+// pronto, "Apri il modulo" e al ritorno nell'app "Hai inviato la candidatura?".
 const POLL_MS = 10000
 const OPENED_KEY = 'appapply.applicationFormOpened'
 
@@ -229,6 +235,16 @@ function OutcomeView({ application, onOutcome, busy }) {
           />
         </section>
       ) : null}
+      {application.confirmation_screenshot_url ? (
+        <a
+          href={application.confirmation_screenshot_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="self-start text-[15px] font-semibold text-primary hover:underline"
+        >
+          {t('applications.confirmationScreenshot')}
+        </a>
+      ) : null}
       <Link to="/applications/answers" className="self-start text-[15px] font-semibold text-primary hover:underline">
         {t('applications.answersUsed')}
       </Link>
@@ -266,11 +282,13 @@ export default function ApplicationPage() {
   }, [load, user])
 
   const generating = Boolean(application?.actions.find((action) => action.key === 'cv')?.generating)
+  // Sprint 91: anche mentre l'agente lavora (in coda, in compilazione, invio).
+  const polling = generating || Boolean(application && agentWorking(application) && !application.starts_later)
   useEffect(() => {
-    if (!generating) return undefined
+    if (!polling) return undefined
     const timer = setInterval(load, POLL_MS)
     return () => clearInterval(timer)
-  }, [generating, load])
+  }, [polling, load])
 
   // Al ritorno nell'app dopo "Apri il modulo" (A33).
   useEffect(() => {
@@ -384,8 +402,45 @@ export default function ApplicationPage() {
 
       {sent ? (
         <OutcomeView application={application} busy={busy} onOutcome={(status) => run(setApplicationOutcome(jobId, status))} />
+      ) : agentWorking(application) ? (
+        <AgentProgress application={application} />
+      ) : application.status === 'needs_input' ? (
+        <QuestionsView
+          application={application}
+          busy={busy}
+          onSubmit={async (payload) => {
+            if (await run(answerApplicationQuestions(jobId, payload))) showToast(t('applications.questionsSentToast'))
+          }}
+        />
+      ) : application.status === 'ready_to_submit' ? (
+        <ReadyView
+          application={application}
+          busy={busy}
+          onSend={async () => {
+            if (await run(sendApplication(jobId))) showToast(t('applications.sendingToast'))
+          }}
+          onCancel={() => run(cancelApplicationAgent(jobId))}
+        />
       ) : (
         <>
+          {application.status === 'failed' ? (
+            <Banner variant="error" data-testid="application-failed">
+              <div className="flex flex-col gap-3">
+                <p>
+                  <strong>{t('applications.failedLead')}</strong>{' '}
+                  {t(`applications.failedReason_${application.manual_reason === 'server_busy' ? 'server_busy' : 'error'}`)}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button disabled={busy} onClick={() => run(retryApplication(jobId))}>
+                    {t('applications.retry')}
+                  </Button>
+                  <Button variant="secondary" disabled={busy} onClick={() => run(cancelApplicationAgent(jobId))}>
+                    {t('applications.doItByHand')}
+                  </Button>
+                </div>
+              </div>
+            </Banner>
+          ) : null}
           <section className="flex flex-col gap-2 rounded-card border border-border bg-card p-4 shadow-card">
             <p className="text-base font-bold text-foreground" data-testid="application-pending">
               {pending === 0
@@ -444,36 +499,49 @@ export default function ApplicationPage() {
                 </>
               )}
             </ActionStep>
-            <ActionStep number={3} done={byKey.cover_letter.done} title={t('applications.coverTitle')} testId="action-cover">
-              {byKey.cover_letter.skipped ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-sm text-muted-foreground">{t('applications.coverSkipped')}</p>
-                  <Button variant="text" size="sm" disabled={busy} onClick={() => run(skipApplicationCoverLetter(jobId, false))}>
-                    {t('applications.coverUnskip')}
-                  </Button>
-                </div>
-              ) : byKey.cover_letter.done ? (
-                <p className="text-sm text-muted-foreground">{t('applications.coverDone')}</p>
-              ) : (
-                <>
-                  <p className="text-sm text-muted-foreground">{t('applications.coverTodo')}</p>
+            {byKey.agent ? (
+              <ActionStep number={3} done={false} title={t('applications.agentStepTitle')} testId="action-agent">
+                <p className="text-sm text-muted-foreground">{t('applications.agentStepText')}</p>
+              </ActionStep>
+            ) : (
+              <>
+                <ActionStep number={3} done={byKey.cover_letter.done} title={t('applications.coverTitle')} testId="action-cover">
+                  {byKey.cover_letter.skipped ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm text-muted-foreground">{t('applications.coverSkipped')}</p>
+                      <Button variant="text" size="sm" disabled={busy} onClick={() => run(skipApplicationCoverLetter(jobId, false))}>
+                        {t('applications.coverUnskip')}
+                      </Button>
+                    </div>
+                  ) : byKey.cover_letter.done ? (
+                    <p className="text-sm text-muted-foreground">{t('applications.coverDone')}</p>
+                  ) : (
+                    <>
+                      <p className="text-sm text-muted-foreground">{t('applications.coverTodo')}</p>
+                      <div className="flex flex-wrap gap-2">
+                        <Button variant="secondary" onClick={() => navigate(`/jobs/${jobId}`, { state: { open: 'cover_letter' } })}>
+                          {t('applications.coverGenerate')}
+                        </Button>
+                        <Button variant="text" disabled={busy} onClick={() => run(skipApplicationCoverLetter(jobId, true))}>
+                          {t('applications.coverSkip')}
+                        </Button>
+                      </div>
+                    </>
+                  )}
+                </ActionStep>
+                <ActionStep number={4} done={false} title={t('applications.sendTitle')} testId="action-send">
+                  <p className="text-sm text-muted-foreground">{t(`applications.sendText_${application.manual_reason}`)}</p>
                   <div className="flex flex-wrap gap-2">
-                    <Button variant="secondary" onClick={() => navigate(`/jobs/${jobId}`, { state: { open: 'cover_letter' } })}>
-                      {t('applications.coverGenerate')}
-                    </Button>
-                    <Button variant="text" disabled={busy} onClick={() => run(skipApplicationCoverLetter(jobId, true))}>
-                      {t('applications.coverSkip')}
-                    </Button>
+                    <Button onClick={() => setPackageOpen(true)}>{t('applications.sendOpen')}</Button>
+                    {application.manual_reason === 'no_form_link' ? (
+                      <Button variant="secondary" disabled={busy} onClick={() => run(retryApplication(jobId))}>
+                        {t('applications.retryLink')}
+                      </Button>
+                    ) : null}
                   </div>
-                </>
-              )}
-            </ActionStep>
-            <ActionStep number={4} done={false} title={t('applications.sendTitle')} testId="action-send">
-              <p className="text-sm text-muted-foreground">{t(`applications.sendText_${application.manual_reason}`)}</p>
-              <Button className="self-start" onClick={() => setPackageOpen(true)}>
-                {t('applications.sendOpen')}
-              </Button>
-            </ActionStep>
+                </ActionStep>
+              </>
+            )}
           </ol>
 
           <Button variant="text" className="self-center" disabled={busy} onClick={handleRemove}>

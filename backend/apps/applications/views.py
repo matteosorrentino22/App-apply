@@ -1,4 +1,5 @@
 from django.shortcuts import get_object_or_404
+from django.utils.translation import gettext as _
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -8,7 +9,7 @@ from apps.jobs.models import Job
 
 from . import services
 from .models import ApplicationAnswers, JobApplication
-from .serializers import ApplicationAnswersSerializer, JobApplicationSerializer, OutcomeSerializer
+from .serializers import AnswerQuestionsSerializer, ApplicationAnswersSerializer, JobApplicationSerializer, OutcomeSerializer
 
 # Sprint 90 (SPEC-DELTA A29–A33): API delle candidature, solo Executive (403
 # `executive_required` per gli altri piani). Permessi di default (login e
@@ -41,7 +42,10 @@ class ApplicationAnswersView(APIView):
         answers, _created = ApplicationAnswers.objects.get_or_create(user=request.user)
         serializer = ApplicationAnswersSerializer(answers, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
-        return Response(ApplicationAnswersSerializer(serializer.save()).data)
+        saved = serializer.save()
+        # Sprint 91: con le risposte complete partono le candidature pronte.
+        services.maybe_start_for_user(request.user)
+        return Response(ApplicationAnswersSerializer(saved).data)
 
 
 class ApplicationListView(APIView):
@@ -69,6 +73,9 @@ class JobApplicationView(APIView):
         except services.ApplicationsNotAvailable as exc:
             return _forbidden(exc)
         application = get_object_or_404(JobApplication, job=self._job(request, pk))
+        if application.status == JobApplication.Status.TO_COMPLETE:
+            services.maybe_start(application)
+            application.refresh_from_db()
         return Response(_payload(request, application))
 
     def post(self, request, pk):
@@ -97,6 +104,8 @@ class JobApplicationView(APIView):
 
     def delete(self, request, pk):
         application = get_object_or_404(JobApplication, job=self._job(request, pk))
+        if application.status == JobApplication.Status.SUBMITTING:
+            return Response({"detail": _("L'invio è in corso: aspetta qualche minuto.")}, status=status.HTTP_409_CONFLICT)
         services.remove_application(application)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -141,3 +150,52 @@ class ApplicationSubmittedView(APIView):
             return _forbidden(exc)
         application = get_object_or_404(JobApplication, job__pk=pk, user=request.user)
         return Response(_payload(request, services.confirm_submitted(application)))
+
+
+class _AgentActionView(APIView):
+    """Sprint 91 (A32): azioni sull'agente. 409 se lo stato non lo permette."""
+
+    def action(self, request, application):
+        raise NotImplementedError
+
+    def post(self, request, pk):
+        try:
+            services.ensure_available(request.user)
+        except services.ApplicationsNotAvailable as exc:
+            return _forbidden(exc)
+        application = get_object_or_404(JobApplication.objects.select_related("job", "user"), job__pk=pk, user=request.user)
+        try:
+            application = self.action(request, application)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
+        application.refresh_from_db()
+        return Response(_payload(request, application))
+
+
+class ApplicationQuestionsView(_AgentActionView):
+    """"Invia le risposte e riprendi" (`candidatura-servono-risposte`)."""
+
+    def action(self, request, application):
+        params = AnswerQuestionsSerializer(data=request.data)
+        params.is_valid(raise_exception=True)
+        return services.answer_questions(
+            application, params.validated_data["answers"], save_ids=set(params.validated_data.get("save", []))
+        )
+
+
+class ApplicationSendView(_AgentActionView):
+    """"Invia candidatura" (`candidatura-pronta`): il clic finale lo fa il
+    worker-apply."""
+
+    def action(self, request, application):
+        return services.confirm_send(application)
+
+
+class ApplicationCancelView(_AgentActionView):
+    def action(self, request, application):
+        return services.cancel_agent(application)
+
+
+class ApplicationRetryView(_AgentActionView):
+    def action(self, request, application):
+        return services.retry(application)

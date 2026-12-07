@@ -2,6 +2,10 @@ from django.urls import path
 
 from .views import (
     ApplicationAnswersView,
+    ApplicationCancelView,
+    ApplicationQuestionsView,
+    ApplicationRetryView,
+    ApplicationSendView,
     ApplicationCoverLetterSkipView,
     ApplicationCvView,
     ApplicationListView,
@@ -16,4 +20,9 @@ urlpatterns = [
     path("jobs/<int:pk>/application/cv/", ApplicationCvView.as_view(), name="job-application-cv"),
     path("jobs/<int:pk>/application/cover-letter/skip/", ApplicationCoverLetterSkipView.as_view(), name="job-application-cover-skip"),
     path("jobs/<int:pk>/application/submitted/", ApplicationSubmittedView.as_view(), name="job-application-submitted"),
+    # Sprint 91: agente.
+    path("jobs/<int:pk>/application/questions/", ApplicationQuestionsView.as_view(), name="job-application-questions"),
+    path("jobs/<int:pk>/application/send/", ApplicationSendView.as_view(), name="job-application-send"),
+    path("jobs/<int:pk>/application/cancel/", ApplicationCancelView.as_view(), name="job-application-cancel"),
+    path("jobs/<int:pk>/application/retry/", ApplicationRetryView.as_view(), name="job-application-retry"),
 ]

@@ -84,6 +84,27 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Sprint 91: agente delle candidature (Playwright + Chromium, stessa
+  # immagine). Solo la coda "apply", una candidatura alla volta; il limite di
+  # memoria protegge web e db se un modulo pesa troppo. Prima di aprire il
+  # browser il task controlla la memoria libera del server
+  # (APPLY_MIN_FREE_MEMORY_MB), altrimenti la candidatura resta in coda.
+  worker-apply:
+    logging: *default-logging
+    build: ./backend
+    command: celery -A config worker -Q apply -c 1 --prefetch-multiplier 1 -n apply@%h -l info
+    volumes:
+      - media_data:/app/mediafiles
+    env_file:
+      - .env
+    mem_limit: 1300m
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
   beat:
     logging: *default-logging
     build: ./backend

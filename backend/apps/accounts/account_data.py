@@ -46,7 +46,8 @@ IT
   cronologie delle chat, messaggi di networking, filtri salvati, quote
   giornaliere, sessioni attive, sottoscrizioni alle notifiche, registri delle
   elaborazioni). La password non è inclusa (è conservata solo come hash).
-- files/: i PDF dei CV e delle cover letter generati e la foto del profilo.
+- files/: i PDF dei CV e delle cover letter generati, la foto del profilo e gli
+  screenshot delle candidature compilate dall'agente.
   Il campo "file" in dati.json indica il percorso del file in questo archivio.
 
 EN
@@ -57,7 +58,8 @@ EN
   networking messages, saved filters, daily quotas, active sessions, push
   subscriptions, processing logs). The password is not included (it is only
   stored as a hash).
-- files/: the generated CV and cover letter PDFs and your profile photo.
+- files/: the generated CV and cover letter PDFs, your profile photo and the
+  screenshots of the applications filled in by the agent.
   The "file" field in dati.json is the path of the file in this archive.
 """
 
@@ -113,6 +115,14 @@ def build_export(user):
         )
         cover_letters.append(row)
 
+    # Sprint 91: candidature con piano di compilazione, riepilogo e
+    # screenshot (modulo compilato e conferma) nella cartella files/.
+    job_applications = []
+    for row in _rows(JobApplication.objects.filter(user=user).order_by("id"), exclude=("user_id",)):
+        for name in ("form_screenshot", "confirmation_screenshot"):
+            row[f"{name}_file"] = add_file(row.pop(name), f"files/candidature/job{row['job_id']}_{name}.png")
+        job_applications.append(row)
+
     data = {
         "exported_at": timezone.now(),
         "account": account,
@@ -126,7 +136,7 @@ def build_export(user):
         # Sprint 90: risposte standard (compresi i dati sensibili, se salvati
         # con il consenso) e candidature.
         "application_answers": _rows(ApplicationAnswers.objects.filter(user=user), exclude=("user_id",)),
-        "job_applications": _rows(JobApplication.objects.filter(user=user).order_by("id"), exclude=("user_id",)),
+        "job_applications": job_applications,
         "jobs": _rows(Job.objects.filter(user=user).order_by("id"), exclude=("user_id",)),
         "cv_documents": cv_documents,
         "cv_drafts": _rows(CVDraft.objects.filter(user=user).order_by("id"), exclude=("user_id",)),

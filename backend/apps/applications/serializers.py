@@ -2,6 +2,7 @@ from django.utils import timezone
 from django.utils.translation import gettext as _
 from rest_framework import serializers
 
+from apps.common.files import signed_application_screenshot_url
 from apps.jobs.serializers import JobSerializer
 
 from . import services
@@ -73,13 +74,38 @@ class JobApplicationSerializer(serializers.ModelSerializer):
     actions = serializers.SerializerMethodField()
     pending_actions = serializers.SerializerMethodField()
     manual_reason = serializers.SerializerMethodField()
+    # Sprint 91: stato dell'agente.
+    ats = serializers.SerializerMethodField()
+    uses_agent = serializers.SerializerMethodField()
+    form_screenshot_url = serializers.SerializerMethodField()
+    confirmation_screenshot_url = serializers.SerializerMethodField()
+    starts_later = serializers.SerializerMethodField()
 
     class Meta:
         model = JobApplication
         fields = [
             "id", "job", "status", "origin", "cover_letter_skipped", "submitted_at", "created_at", "updated_at",
             "actions", "pending_actions", "manual_reason",
+            "form_url", "form_host", "ats", "uses_agent", "pending_questions", "summary", "progress_page",
+            "run_date", "starts_later", "form_screenshot_url", "confirmation_screenshot_url",
         ]
+
+    def get_ats(self, obj):
+        from .browser import ats_name
+
+        return ats_name(obj.form_host)
+
+    def get_uses_agent(self, obj):
+        return services.uses_agent(obj)
+
+    def get_starts_later(self, obj):
+        return bool(obj.status == JobApplication.Status.QUEUED and obj.run_date and obj.run_date > timezone.localdate())
+
+    def get_form_screenshot_url(self, obj):
+        return signed_application_screenshot_url(obj, "form_screenshot")
+
+    def get_confirmation_screenshot_url(self, obj):
+        return signed_application_screenshot_url(obj, "confirmation_screenshot")
 
     def _actions(self, obj):
         cache = self.context.setdefault("_actions", {})
@@ -91,7 +117,7 @@ class JobApplicationSerializer(serializers.ModelSerializer):
         return self._actions(obj)
 
     def get_pending_actions(self, obj):
-        return services.pending_count(self._actions(obj))
+        return services.pending_count(self._actions(obj), obj)
 
     def get_manual_reason(self, obj):
         return services.manual_reason(obj)
@@ -99,3 +125,13 @@ class JobApplicationSerializer(serializers.ModelSerializer):
 
 class OutcomeSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=[s.value for s in JobApplication.SENT_STATUSES])
+
+
+class QuestionAnswerSerializer(serializers.Serializer):
+    id = serializers.CharField(max_length=10)
+    answer = serializers.CharField(max_length=1000, allow_blank=True)
+
+
+class AnswerQuestionsSerializer(serializers.Serializer):
+    answers = QuestionAnswerSerializer(many=True, max_length=20)
+    save = serializers.ListField(child=serializers.CharField(max_length=10), required=False, max_length=20)

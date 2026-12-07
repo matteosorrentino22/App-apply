@@ -20,6 +20,7 @@ _SALTS = {
     "cv": "apps.common.files.cv",
     "cover-letter": "apps.common.files.cover-letter",
     "photo": "apps.common.files.photo",
+    "application-screenshot": "apps.common.files.application-screenshot",
 }
 
 PHOTO_MAX_BYTES = 5 * 1024 * 1024
@@ -112,3 +113,12 @@ def signed_photo_url(profile):
     if not profile.photo:
         return None
     return f"/api/files/photo/?{urlencode({'s': _sign('photo', str(profile.user_id))})}"
+
+
+def signed_application_screenshot_url(application, field_name):
+    """Screenshot del modulo compilato o della conferma (Sprint 91)."""
+    if not getattr(application, field_name):
+        return None
+    which = "form" if field_name == "form_screenshot" else "confirmation"
+    signature = _sign("application-screenshot", f"{application.user_id}:{application.pk}:{which}")
+    return f"/api/files/application-screenshot/{application.pk}/{which}/?{urlencode({'s': signature})}"

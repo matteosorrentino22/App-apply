@@ -74,16 +74,18 @@ I mockup sono stati aggiornati il 2026-12-05 all'as-is dello Sprint 87 (ruoli e 
 | `novita-popup` | Pop-up delle novità | Punti brevi, "Da fare", pulsante verso la sezione, "Non mostrare più". **Sprint 88:** terzo punto senza numeri: "Ti mostriamo i job più adatti a te, già ordinati." |
 | `detail-sotto-6` | Dettaglio con punteggio sotto 6 | Una riga di spiegazione; corrispondenze e gap preparati all'apertura con indicatore di attesa |
 
-### Sprint 90–91 — Candidature (Sprint 90 **implementato** il 2026-12-07; Sprint 91 da implementare)
+### Sprint 90–91 — Candidature (Sprint 90 **implementato** il 2026-12-07; Sprint 91 **implementato** il 2026-12-07, da rilasciare)
 
 Codice dello Sprint 90: `pages/applications/` (`ApplicationsPage`, `ApplicationPage`, `AnswersPage`), `components/ExecutiveUpsellSheet.jsx`, swipe a destra in `SwipeToArchive.jsx`/`JobCard.jsx`, "Candidati" in `JobDetailPage.jsx`, barra in `AppShell.jsx`. Differenze rispetto ai mockup: niente "Sito azienda" in `detail-candidati` (la fonte dà solo il link LinkedIn, Parte 5 tolta); nella lista niente filtro "In corso" (arriva con gli stati dell'agente, Sprint 91); il passo 4 di `candidatura-azioni` è "Invio" a mano invece di "Compilazione automatica".
+
+Codice dello Sprint 91: `pages/applications/AgentViews.jsx` (`AgentProgress`, `QuestionsView`, `ReadyView`), stati in `applicationStatus.js`, rami per stato in `ApplicationPage.jsx`, filtro "In corso" e numero staccato in `ApplicationsPage.jsx`, "Segna candidatura fatta" nel menu ⋯ di `JobDetailPage.jsx`. Differenze rispetto ai mockup: in `candidatura-in-compilazione` la pagina del modulo è "pagina N" senza il totale (il numero di pagine si conosce solo alla fine) e la frase "Se il server è occupato…" compare solo mentre è In coda; in `candidatura-servono-risposte` sotto ogni domanda c'è "Obbligatoria nel modulo" senza "non è nel tuo profilo"; con l'agente le azioni sono tre (risposte standard, CV, Compilazione automatica) e la cover letter si chiede solo se il modulo la vuole; "Da fare a mano" con il CV e l'invio a mano restano quelli dello Sprint 90, con il motivo.
 
 | Mockup | Cosa mostra | Sprint |
 |---|---|---|
 | `candidature-jobs-swipe` | Swipe a destra su un job = Candidati, avviso "Aggiunta alle candidature · N azioni da fare" con Annulla; barra a 5 voci | 90 |
 | `candidature-swipe-upsell` | Invito a Executive quando Free o Pro fanno lo swipe a destra | 90 |
-| `detail-candidati` | Dettaglio con pulsante **Candidati** accanto a "Genera CV" (che diventa secondario) e "Sito azienda" al posto di "Annuncio" (**"Sito azienda" non fatto**: la fonte non dà il link) | 90 |
-| `candidature-lista` | Sezione Candidature: Risposte standard in cima, filtri, card piccole con stato e "N azioni" | 90 (stati automatici: 91) |
+| `detail-candidati` | Dettaglio con pulsante **Candidati** accanto a "Genera CV" (che diventa secondario) e "Sito azienda" al posto di "Annuncio" (**"Sito azienda" non fatto**: la fonte non dà il link). Con il CV solo "Candidati"; "Segna candidatura fatta" nel menu ⋯ (Sprint 91) | 90–91 |
+| `candidature-lista` | Sezione Candidature: Risposte standard in cima, filtri (numero staccato dall'etichetta dallo Sprint 91), card piccole con stato e "N azioni" | 90 (stati automatici e filtro In corso: 91) |
 | `candidatura-azioni`, `candidatura-cv-in-generazione` | Azioni numerate con avanzamento; CV "Generalo tu" / "Lo genero e lo modifico"; generazione in background | 90 |
 | `candidatura-in-compilazione`, `candidature-notifiche`, `candidatura-servono-risposte`, `candidatura-pronta` | Compilazione automatica, notifiche, risposte mancanti, conferma prima dell'invio con riepilogo e fonti | 91 |
 | `candidatura-inviata` | Dopo l'invio: stato Inviata / Colloquio / Offerta / Rifiutata e documenti usati | 90 |

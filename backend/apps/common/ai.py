@@ -28,6 +28,7 @@ _MAX_ATTEMPTS = 3
 _BEDROCK_PRICES = {
     "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125),
     "claude-haiku-4-5": (1.00, 5.00, 0.10, 1.25),
+    "claude-sonnet-5-5": (2.00, 10.00, 0.10, 2.50),
     "claude-sonnet-5": (2.00, 10.00, 0.20, 2.50),
     "claude-opus-5-5": (4.00, 20.00, 0.20, 5.00),
     "claude-opus-5": (5.00, 25.00, 0.50, 6.25),
@@ -65,6 +66,26 @@ def _observation(**kwargs):
     if not settings.LANGFUSE_ENABLED:
         return contextlib.nullcontext()
     return _langfuse_client().start_as_current_observation(**kwargs)
+
+
+# Usati anche dall'agente delle candidature (Sprint 91), che ha un suo ciclo
+# a strumenti e non passa da `call_claude_structured`.
+def bedrock_client():
+    return AnthropicBedrock(aws_region=settings.AWS_BEDROCK_REGION)
+
+
+def observation(**kwargs):
+    return _observation(**kwargs)
+
+
+def cost_details(model, tokens):
+    return _cost_details(model, tokens)
+
+
+def trace_attributes(name, user_id):
+    if not settings.LANGFUSE_ENABLED:
+        return contextlib.nullcontext()
+    return propagate_attributes(user_id=str(user_id) if user_id else None, trace_name=name)
 
 
 class StructuredOutputError(Exception):

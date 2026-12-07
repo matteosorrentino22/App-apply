@@ -1,15 +1,22 @@
+from datetime import timedelta
+
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
 from apps.jobs.models import Job
 
-from .models import ApplicationAnswers, JobApplication
+from .models import MAX_CUSTOM_ANSWERS, ApplicationAnswers, JobApplication
 
 # Azioni di una candidatura (Sprint 90, SPEC-DELTA A31): calcolate, non
-# salvate. Nello Sprint 90, finché non c'è l'agente, ogni candidatura si invia
-# a mano (A33): l'ultima azione è "Invia" con il pacchetto pronto.
+# salvate. Dallo Sprint 91 (A32) l'ultima azione è la compilazione
+# automatica: appena risposte standard e CV sono pronti la candidatura va
+# "In coda" e l'agente (worker-apply) la compila; l'invio a mano resta per
+# Easy Apply, login, captcha e moduli non compilabili ("Da fare a mano").
 
+Status = JobApplication.Status
+Reason = JobApplication.Reason
 
 class ApplicationsNotAvailable(Exception):
     """Candidature solo per il piano Executive (A29)."""
@@ -24,6 +31,12 @@ def answers_for(user):
     return ApplicationAnswers.objects.filter(user=user).first()
 
 
+def uses_agent(application):
+    """Candidature che l'agente può compilare: modulo esterno con un link
+    letto dalla pagina dell'annuncio (A34b)."""
+    return bool(application.form_url) and application.status != Status.MANUAL_REQUIRED
+
+
 def actions(application, answers=None):
     """Elenco ordinato delle azioni con lo stato di ognuna."""
     job = application.job
@@ -32,47 +45,266 @@ def actions(application, answers=None):
     has_cv = job.cv_documents.exists()
     has_cover = job.cover_letter_documents.exists()
     sent = application.status in JobApplication.SENT_STATUSES
-    return [
+    items = [
         {"key": "answers", "done": bool(answers and answers.is_complete)},
         {"key": "cv", "done": has_cv and not cv_generating, "generating": cv_generating},
-        {"key": "cover_letter", "done": has_cover or application.cover_letter_skipped, "skipped": application.cover_letter_skipped and not has_cover},
-        {"key": "send", "done": sent},
     ]
+    if uses_agent(application) or application.status in (Status.QUEUED, Status.RUNNING, Status.NEEDS_INPUT, Status.READY, Status.SUBMITTING):
+        # Sprint 91: la cover letter si chiede solo se il modulo la vuole
+        # (domanda dell'agente); l'ultima azione è la compilazione.
+        items.append({"key": "agent", "done": sent, "status": application.status})
+    else:
+        items.append({"key": "cover_letter", "done": has_cover or application.cover_letter_skipped, "skipped": application.cover_letter_skipped and not has_cover})
+        items.append({"key": "send", "done": sent})
+    return items
 
 
-def pending_count(action_list):
-    """Azioni che l'utente deve ancora fare (un CV in generazione non conta:
-    si spunta da solo)."""
-    return sum(1 for a in action_list if not a["done"] and not a.get("generating"))
+def pending_count(action_list, application=None):
+    """Azioni che l'utente deve ancora fare (un CV in generazione o l'agente
+    al lavoro non contano: vanno avanti da soli). Con "Servono risposte"
+    conta ogni domanda, con "Pronta da inviare" la conferma."""
+    count = 0
+    for action in action_list:
+        if action["done"] or action.get("generating"):
+            continue
+        if action["key"] == "agent":
+            status = action.get("status")
+            if status == Status.NEEDS_INPUT and application is not None:
+                count += max(1, len(application.pending_questions or []))
+            elif status in (Status.READY, Status.FAILED):
+                count += 1
+            continue
+        count += 1
+    return count
 
 
 def manual_reason(application):
+    if application.reason:
+        return application.reason
     if application.job.apply_type == Job.ApplyType.EASY_APPLY:
         return "easy_apply"
     return "no_agent"
 
 
-@transaction.atomic
+def _read_form_link(job):
+    """Link al modulo dalla pagina pubblica dell'annuncio (A34b): solo per
+    i job con candidatura esterna, una pagina per candidatura."""
+    from .form_link import fetch_form_url
+
+    return fetch_form_url(job.apply_url)
+
+
 def create_application(user, job):
     """Swipe a destra o "Candidati" (A30). Se la candidatura esiste già la
-    restituisce (doppio tocco). Gli Easy Apply sono subito "Da fare a mano"."""
+    restituisce (doppio tocco). Gli Easy Apply sono subito "Da fare a mano";
+    per le candidature esterne si legge il link al modulo (Sprint 91): se
+    la lettura fallisce la candidatura è "Da fare a mano" con il link
+    LinkedIn."""
     ensure_available(user)
-    Job.objects.select_for_update().get(pk=job.pk)
-    existing = JobApplication.objects.filter(job=job).first()
-    if existing is not None:
-        return existing, False
-    status = (
-        JobApplication.Status.SUBMITTED
-        if job.status == Job.Status.APPLICATION_DONE
-        else JobApplication.Status.MANUAL_REQUIRED
-        if job.apply_type == Job.ApplyType.EASY_APPLY
-        else JobApplication.Status.TO_COMPLETE
-    )
-    application = JobApplication.objects.create(
-        user=user, job=job, status=status,
-        submitted_at=job.date_application_done if status == JobApplication.Status.SUBMITTED else None,
-    )
+    with transaction.atomic():
+        Job.objects.select_for_update().get(pk=job.pk)
+        existing = JobApplication.objects.filter(job=job).first()
+        if existing is not None:
+            return existing, False
+        reason = ""
+        if job.status == Job.Status.APPLICATION_DONE:
+            status = Status.SUBMITTED
+        elif job.apply_type == Job.ApplyType.EASY_APPLY:
+            status, reason = Status.MANUAL_REQUIRED, Reason.EASY_APPLY
+        elif job.apply_type != Job.ApplyType.EXTERNAL:
+            status, reason = Status.MANUAL_REQUIRED, Reason.NOT_EXTERNAL
+        else:
+            status = Status.TO_COMPLETE
+        application = JobApplication.objects.create(
+            user=user, job=job, status=status, reason=reason,
+            submitted_at=job.date_application_done if status == Status.SUBMITTED else None,
+        )
+    if status == Status.TO_COMPLETE:
+        # Fuori dalla transazione: la richiesta a LinkedIn dura fino a 15 s.
+        _attach_form_link(application)
+        maybe_start(application)
     return application, True
+
+
+def _attach_form_link(application):
+    from urllib.parse import urlsplit
+
+    url = _read_form_link(application.job)
+    if url:
+        host = (urlsplit(url).hostname or "").lower()
+        application.form_url = url
+        application.form_host = host[:255]
+        application.reason = ""
+        fields = ["form_url", "form_host", "reason", "updated_at"]
+        if application.status == Status.MANUAL_REQUIRED:
+            application.status = Status.TO_COMPLETE
+            fields.append("status")
+        application.save(update_fields=fields)
+        return True
+    application.status = Status.MANUAL_REQUIRED
+    application.reason = Reason.NO_FORM_LINK
+    application.save(update_fields=["status", "reason", "updated_at"])
+    return False
+
+
+def agent_prerequisites_met(application):
+    job = application.job
+    answers = answers_for(application.user)
+    return (
+        application.status == Status.TO_COMPLETE
+        and bool(application.form_url)
+        and bool(answers and answers.is_complete)
+        and job.cv_documents.exists()
+        and not job.cv_generation_active
+        and application.user.has_applications
+    )
+
+
+def maybe_start(application):
+    """Mette in coda la candidatura appena risposte standard e CV sono
+    pronti (A32). Chiamata dopo ogni passo che può completarli."""
+    if agent_prerequisites_met(application):
+        enqueue(application, first=True)
+        return True
+    return False
+
+
+def maybe_start_for_user(user):
+    for application in JobApplication.objects.filter(user=user, status=Status.TO_COMPLETE).exclude(form_url="").select_related("job", "user"):
+        maybe_start(application)
+
+
+def maybe_start_for_job(job):
+    application = JobApplication.objects.filter(job=job, status=Status.TO_COMPLETE).select_related("job", "user").first()
+    if application is not None:
+        maybe_start(application)
+
+
+def _run_date(user, today):
+    """Primo giorno con posto nel massimale giornaliero dell'agente: oltre
+    APPLY_DAILY_LIMIT le candidature aspettano in coda i giorni dopo."""
+    limit = max(1, settings.APPLY_DAILY_LIMIT)
+    day = today
+    while JobApplication.objects.filter(user=user, run_date=day).count() >= limit:
+        day += timedelta(days=1)
+    return day
+
+
+def enqueue(application, first=False):
+    """In coda: il massimale giornaliero conta la candidatura una volta sola
+    (alla prima messa in coda); riprese e riprova no."""
+    with transaction.atomic():
+        locked = JobApplication.objects.select_for_update().get(pk=application.pk)
+        if first and locked.run_date is None:
+            locked.run_date = _run_date(locked.user, timezone.localdate())
+        elif locked.run_date is None:
+            locked.run_date = timezone.localdate()
+        locked.status = Status.QUEUED
+        locked.queued_at = timezone.now()
+        locked.dispatched_at = None
+        locked.error = ""
+        locked.save(update_fields=["run_date", "status", "queued_at", "dispatched_at", "error", "updated_at"])
+    application.refresh_from_db()
+    transaction.on_commit(lambda: dispatch(application.pk))
+    return application
+
+
+def dispatch(application_id):
+    """Manda al worker-apply le candidature in coda il cui giorno è
+    arrivato. Le altre le riprende il task periodico."""
+    from .tasks import run_application
+
+    application = JobApplication.objects.filter(pk=application_id).first()
+    if application is None or application.status not in (Status.QUEUED, Status.SUBMITTING):
+        return False
+    if application.status == Status.QUEUED and application.run_date and application.run_date > timezone.localdate():
+        return False
+    JobApplication.objects.filter(pk=application_id).update(dispatched_at=timezone.now())
+    try:
+        run_application.delay(application_id)
+    except Exception:
+        # Coda non raggiungibile: resta in coda, la riprende il task
+        # periodico (dispatched_at azzerato).
+        JobApplication.objects.filter(pk=application_id).update(dispatched_at=None)
+        return False
+    return True
+
+
+def answer_questions(application, answers, save_ids=()):
+    """"Invia le risposte e riprendi": le risposte valgono per questa
+    candidatura; con "Salva tra le risposte standard" finiscono anche nelle
+    risposte personalizzate. Poi la candidatura torna in coda."""
+    if application.status != Status.NEEDS_INPUT:
+        raise ValueError(_("La candidatura non sta aspettando risposte."))
+    questions = {q["id"]: q for q in application.pending_questions or []}
+    given = []
+    for item in answers:
+        question = questions.get(item.get("id"))
+        value = str(item.get("answer", "")).strip()[:1000]
+        if question is None or question.get("kind") == "cover_letter":
+            continue
+        if not value:
+            raise ValueError(_("Rispondi a tutte le domande."))
+        given.append({"question": question["label"], "field": question.get("field_label", ""), "answer": value, "save": question["id"] in save_ids})
+    required = [q for q in questions.values() if q.get("kind") != "cover_letter"]
+    if len(given) < len(required):
+        raise ValueError(_("Rispondi a tutte le domande."))
+    if any(q.get("kind") == "cover_letter" for q in questions.values()) and not application.job.cover_letter_documents.exists():
+        raise ValueError(_("Il modulo chiede una cover letter: generala prima di riprendere."))
+    to_save = [g for g in given if g["save"]]
+    if to_save:
+        stored, _created = ApplicationAnswers.objects.get_or_create(user=application.user)
+        custom = list(stored.custom_answers or [])
+        for g in to_save:
+            custom = [c for c in custom if c.get("question") != g["question"]]
+            custom.append({"question": g["question"][:300], "answer": g["answer"]})
+        stored.custom_answers = custom[-MAX_CUSTOM_ANSWERS:]
+        stored.save(update_fields=["custom_answers", "updated_at"])
+    application.user_answers = [*(application.user_answers or []), *({"question": g["question"], "answer": g["answer"]} for g in given)][-50:]
+    application.pending_questions = []
+    application.save(update_fields=["user_answers", "pending_questions", "updated_at"])
+    return enqueue(application)
+
+
+def confirm_send(application):
+    """"Invia candidatura" (A32): il clic finale lo fa il worker, dopo questa
+    conferma, ricompilando il modulo dal piano salvato."""
+    with transaction.atomic():
+        locked = JobApplication.objects.select_for_update().get(pk=application.pk)
+        if locked.status != Status.READY:
+            raise ValueError(_("La candidatura non è pronta da inviare."))
+        locked.status = Status.SUBMITTING
+        locked.queued_at = timezone.now()
+        locked.dispatched_at = None
+        locked.save(update_fields=["status", "queued_at", "dispatched_at", "updated_at"])
+    transaction.on_commit(lambda: dispatch(locked.pk))
+    return locked
+
+
+def cancel_agent(application):
+    """"Annulla" su una candidatura pronta, in coda o con domande: l'agente
+    si ferma e la candidatura resta da fare a mano, con il pacchetto."""
+    with transaction.atomic():
+        locked = JobApplication.objects.select_for_update().get(pk=application.pk)
+        if locked.status not in (Status.QUEUED, Status.NEEDS_INPUT, Status.READY, Status.FAILED):
+            raise ValueError(_("La candidatura non si può annullare adesso."))
+        locked.status = Status.MANUAL_REQUIRED
+        locked.reason = Reason.CANCELLED
+        locked.pending_questions = []
+        locked.save(update_fields=["status", "reason", "pending_questions", "updated_at"])
+    return locked
+
+
+def retry(application):
+    """"Riprova": una candidatura non riuscita torna in coda; una senza link
+    al modulo rilegge la pagina dell'annuncio."""
+    if application.status == Status.FAILED:
+        return enqueue(application)
+    if application.status == Status.MANUAL_REQUIRED and application.reason == Reason.NO_FORM_LINK:
+        if _attach_form_link(application):
+            maybe_start(application)
+        return application
+    raise ValueError(_("Questa candidatura non si può riprovare."))
 
 
 def remove_application(application):
@@ -130,11 +362,13 @@ def on_application_undone(job):
         return
     if application.origin == JobApplication.Origin.MANUAL_MARK:
         application.delete()
+        return
+    if application.form_url:
+        application.status, application.reason = Status.TO_COMPLETE, ""
+    elif job.apply_type == Job.ApplyType.EASY_APPLY:
+        application.status, application.reason = Status.MANUAL_REQUIRED, Reason.EASY_APPLY
     else:
-        application.status = (
-            JobApplication.Status.MANUAL_REQUIRED
-            if job.apply_type == Job.ApplyType.EASY_APPLY
-            else JobApplication.Status.TO_COMPLETE
-        )
-        application.submitted_at = None
-        application.save(update_fields=["status", "submitted_at", "updated_at"])
+        application.status = Status.MANUAL_REQUIRED
+        application.reason = application.reason if application.reason in (Reason.NO_FORM_LINK, Reason.NOT_EXTERNAL) else Reason.NOT_EXTERNAL
+    application.submitted_at = None
+    application.save(update_fields=["status", "reason", "submitted_at", "updated_at"])

@@ -5,9 +5,11 @@ from .models import ApplicationAnswers, JobApplication
 
 @admin.register(JobApplication)
 class JobApplicationAdmin(admin.ModelAdmin):
-    list_display = ("job", "user", "status", "origin", "submitted_at", "updated_at")
-    list_filter = ("status", "origin")
+    # Sprint 91: motivo, sito del modulo, passi e costo AI dell'agente.
+    list_display = ("job", "user", "status", "reason", "form_host", "run_date", "steps", "ai_cost", "submitted_at", "updated_at")
+    list_filter = ("status", "reason", "origin")
     raw_id_fields = ("job", "user")
+    readonly_fields = ("queued_at", "dispatched_at", "started_at", "finished_at", "runs", "steps", "ai_cost", "error")
 
 
 @admin.register(ApplicationAnswers)

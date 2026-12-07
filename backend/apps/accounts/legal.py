@@ -7,8 +7,8 @@ from django.conf import settings
 
 from .models import LegalAcceptance
 
-PRIVACY_VERSION = "1.3"
-PRIVACY_DATE = "2026-12-06"
+PRIVACY_VERSION = "1.4"
+PRIVACY_DATE = "2026-12-07"
 TERMS_VERSION = "1.0"
 TERMS_DATE = "2026-11-14"
 MIN_AGE = 16

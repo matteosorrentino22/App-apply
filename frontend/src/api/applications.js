@@ -40,3 +40,20 @@ export function fetchApplicationAnswers() {
 export function saveApplicationAnswers(answers) {
   return apiFetch('/api/application-answers/', { method: 'PUT', body: answers })
 }
+
+// Sprint 91 (A32): agente delle candidature.
+export function answerApplicationQuestions(jobId, { answers, save }) {
+  return apiFetch(`/api/jobs/${jobId}/application/questions/`, { method: 'POST', body: { answers, save } })
+}
+
+export function sendApplication(jobId) {
+  return apiFetch(`/api/jobs/${jobId}/application/send/`, { method: 'POST' })
+}
+
+export function cancelApplicationAgent(jobId) {
+  return apiFetch(`/api/jobs/${jobId}/application/cancel/`, { method: 'POST' })
+}
+
+export function retryApplication(jobId) {
+  return apiFetch(`/api/jobs/${jobId}/application/retry/`, { method: 'POST' })
+}

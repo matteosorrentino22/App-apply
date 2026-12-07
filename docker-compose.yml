@@ -47,6 +47,21 @@ services:
       redis:
         condition: service_healthy
 
+  # Sprint 91: agente delle candidature (coda "apply", un browser alla volta).
+  worker-apply:
+    build: ./backend
+    command: celery -A config worker -Q apply -c 1 --prefetch-multiplier 1 -n apply@%h -l info
+    volumes:
+      - ./backend:/app
+    env_file:
+      - .env
+    mem_limit: 1300m
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
   beat:
     build: ./backend
     command: celery -A config beat -l info

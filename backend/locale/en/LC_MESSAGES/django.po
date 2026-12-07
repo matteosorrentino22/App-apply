@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: App-apply\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-07 00:36+0100\n"
+"POT-Creation-Date: 2026-12-07 11:18+0100\n"
 "PO-Revision-Date: 2026-11-14 17:00+0100\n"
 "Last-Translator: App-apply\n"
 "Language-Team: English\n"
@@ -293,8 +293,84 @@ msgid "Le candidature sono incluse nel piano Executive."
 msgstr "Applications are included in the Executive plan."
 
 #: apps/applications/services.py
+msgid "La candidatura non sta aspettando risposte."
+msgstr "The application is not waiting for answers."
+
+#: apps/applications/services.py
+msgid "Rispondi a tutte le domande."
+msgstr "Answer all the questions."
+
+#: apps/applications/services.py
+msgid "Il modulo chiede una cover letter: generala prima di riprendere."
+msgstr "The form asks for a cover letter: generate it before resuming."
+
+#: apps/applications/services.py
+msgid "La candidatura non è pronta da inviare."
+msgstr "The application is not ready to be sent."
+
+#: apps/applications/services.py
+msgid "La candidatura non si può annullare adesso."
+msgstr "The application cannot be cancelled now."
+
+#: apps/applications/services.py
+msgid "Questa candidatura non si può riprovare."
+msgstr "This application cannot be retried."
+
+#: apps/applications/services.py
 msgid "La candidatura non è ancora stata inviata."
 msgstr "The application has not been sent yet."
+
+#: apps/applications/tasks.py
+msgid "Servono risposte"
+msgstr "Answers needed"
+
+#: apps/applications/tasks.py
+#, python-format
+msgid ""
+"Servono %(count)s risposte per la candidatura a %(company)s · %(title)s."
+msgstr "%(count)s answers needed for your application to %(company)s · %(title)s."
+
+#: apps/applications/tasks.py
+msgid "Candidatura pronta"
+msgstr "Application ready"
+
+#: apps/applications/tasks.py
+#, python-format
+msgid "Candidatura pronta da inviare a %(company)s: controlla e conferma."
+msgstr "Application to %(company)s ready to send: check and confirm."
+
+#: apps/applications/tasks.py
+msgid "Candidatura inviata"
+msgstr "Application sent"
+
+#: apps/applications/tasks.py
+#, python-format
+msgid "Candidatura inviata a %(company)s."
+msgstr "Application sent to %(company)s."
+
+#: apps/applications/tasks.py
+msgid "Candidatura da fare a mano"
+msgstr "Application to complete by hand"
+
+#: apps/applications/tasks.py
+#, python-format
+msgid ""
+"La candidatura a %(company)s va completata a mano: trovi tutto pronto "
+"nell'app."
+msgstr "Your application to %(company)s has to be completed by hand: everything is ready in the app."
+
+#: apps/applications/tasks.py
+msgid "Candidatura non riuscita"
+msgstr "Application failed"
+
+#: apps/applications/tasks.py
+#, python-format
+msgid "La candidatura a %(company)s non è riuscita: puoi riprovare dall'app."
+msgstr "Your application to %(company)s failed: you can retry from the app."
+
+#: apps/applications/views.py
+msgid "L'invio è in corso: aspetta qualche minuto."
+msgstr "Sending in progress: wait a few minutes."
 
 #: apps/common/exceptions.py
 msgid "Troppe richieste: riprova più tardi."

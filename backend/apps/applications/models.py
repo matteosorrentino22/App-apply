@@ -1,3 +1,5 @@
+import uuid
+
 from django.conf import settings
 from django.db import models
 
@@ -12,10 +14,10 @@ MAX_WORK_AUTHORIZATIONS = 10
 
 class ApplicationAnswers(models.Model):
     """Risposte standard (una scheda per utente), compilate una volta e
-    copiate nei moduli di candidatura. Nello Sprint 90 non vanno all'AI.
-    I **dati sensibili** (categorie protette, domande EEO) si salvano solo con
+    copiate nei moduli di candidatura; dallo Sprint 91 le usa anche l'agente
+    che compila i moduli. I **dati sensibili** (categorie protette, domande EEO) si salvano solo con
     il consenso esplicito separato (`sensitive_consent_at`); revocando il
-    consenso si cancellano. Dati personali: informativa 1.3, export,
+    consenso si cancellano. Dati personali: informativa 1.4, export,
     cancellazione con l'account."""
 
     class YesNo(models.TextChoices):
@@ -74,11 +76,26 @@ class ApplicationAnswers(models.Model):
         return f"Risposte standard ({self.user})"
 
 
+def application_screenshot_upload_to(instance, filename):
+    # Nome casuale come gli altri file degli utenti (apps/common/files.py).
+    return f"application_screenshots/{uuid.uuid4().hex}.png"
+
+
 class JobApplication(models.Model):
-    """Una candidatura per job (OneToOne: guardia di concorrenza naturale)."""
+    """Una candidatura per job (OneToOne: guardia di concorrenza naturale).
+    Dallo Sprint 91 (SPEC-DELTA A32) l'agente compila i moduli esterni:
+    In coda → In compilazione → Servono risposte / Pronta da inviare → Invio
+    in corso → Inviata. Il clic finale lo fa il backend, solo dopo la
+    conferma dell'utente."""
 
     class Status(models.TextChoices):
         TO_COMPLETE = "to_complete", "Da completare"
+        QUEUED = "queued", "In coda"
+        RUNNING = "running", "In compilazione"
+        NEEDS_INPUT = "needs_input", "Servono risposte"
+        READY = "ready_to_submit", "Pronta da inviare"
+        SUBMITTING = "submitting", "Invio in corso"
+        FAILED = "failed", "Non riuscita"
         MANUAL_REQUIRED = "manual_required", "Da fare a mano"
         SUBMITTED = "submitted", "Inviata"
         INTERVIEW = "interview", "Colloquio"
@@ -92,6 +109,22 @@ class JobApplication(models.Model):
         # migrazione dei job già segnati (Sprint 90).
         MANUAL_MARK = "manual_mark", "Candidatura fatta"
 
+    class Reason(models.TextChoices):
+        # Perché una candidatura è "Da fare a mano" o "Non riuscita".
+        NONE = "", "—"
+        EASY_APPLY = "easy_apply", "Easy Apply di LinkedIn"
+        NO_FORM_LINK = "no_form_link", "Link al modulo non trovato"
+        NOT_EXTERNAL = "not_external", "Tipo di candidatura non indicato"
+        LOGIN_REQUIRED = "login_required", "Il sito chiede un accesso"
+        CAPTCHA = "captcha", "Verifica anti-robot"
+        ASSESSMENT = "assessment", "Test o colloquio registrato"
+        UNSUPPORTED = "unsupported", "Modulo non compilabile"
+        CANCELLED = "cancelled", "Annullata dall'utente"
+        SUBMIT_UNVERIFIED = "submit_unverified", "Invio non confermato dal sito"
+        SERVER_BUSY = "server_busy", "Server occupato per 24 ore"
+        LIMIT = "limit", "Rete di sicurezza superata"
+        ERROR = "error", "Errore tecnico"
+
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="job_applications")
     job = models.OneToOneField("jobs.Job", on_delete=models.CASCADE, related_name="application")
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.TO_COMPLETE)
@@ -99,10 +132,45 @@ class JobApplication(models.Model):
     cover_letter_skipped = models.BooleanField(default=False)
     # Data di invio (dalla migrazione: `Job.date_application_done`).
     submitted_at = models.DateTimeField(null=True, blank=True)
+
+    # Sprint 91: link al modulo letto dalla pagina pubblica dell'annuncio su
+    # LinkedIn al momento della candidatura (A34b) e sistema riconosciuto.
+    form_url = models.URLField(max_length=2000, blank=True, default="")
+    form_host = models.CharField(max_length=255, blank=True, default="")
+    reason = models.CharField(max_length=20, choices=Reason.choices, blank=True, default="")
+    # Piano di compilazione per la ripresa e l'invio (§7.2 della proposta):
+    # [{page, op, key, label, value, source, document}] e, per pagina, il
+    # pulsante per andare avanti ({page, op: "next", key, label}).
+    fill_plan = models.JSONField(default=list, blank=True)
+    # Pulsante di invio individuato dall'agente: {key, label}.
+    submit_button = models.JSONField(default=dict, blank=True)
+    # Riepilogo campo → valore → fonte mostrato prima della conferma.
+    summary = models.JSONField(default=list, blank=True)
+    # Domande per l'utente: [{id, label, kind, options, required}].
+    pending_questions = models.JSONField(default=list, blank=True)
+    # Risposte date dall'utente per questa candidatura: [{question, answer}].
+    user_answers = models.JSONField(default=list, blank=True)
+    progress_page = models.PositiveSmallIntegerField(default=0)
+    form_screenshot = models.FileField(upload_to=application_screenshot_upload_to, blank=True)
+    confirmation_screenshot = models.FileField(upload_to=application_screenshot_upload_to, blank=True)
+    # Giorno (Europe/Rome) su cui la candidatura conta nel massimale
+    # giornaliero dell'agente; oltre il massimale si mette in coda per i
+    # giorni successivi.
+    run_date = models.DateField(null=True, blank=True)
+    queued_at = models.DateTimeField(null=True, blank=True)
+    dispatched_at = models.DateTimeField(null=True, blank=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    runs = models.PositiveSmallIntegerField(default=0)
+    steps = models.PositiveIntegerField(default=0)
+    ai_cost = models.DecimalField(max_digits=8, decimal_places=4, default=0)
+    error = models.CharField(max_length=500, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     SENT_STATUSES = (Status.SUBMITTED, Status.INTERVIEW, Status.OFFER, Status.REJECTED)
+    # Stati in cui l'agente lavora (o aspetta il suo turno).
+    AGENT_ACTIVE_STATUSES = (Status.QUEUED, Status.RUNNING, Status.SUBMITTING)
 
     class Meta:
         ordering = ["-updated_at", "-pk"]

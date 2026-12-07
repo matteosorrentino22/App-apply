@@ -252,6 +252,8 @@ class RunLog(models.Model):
         REFERRAL_MESSAGE_GENERATION = "referral_message_generation", "Generazione messaggio di networking"
         CV_DRAFT_CHAT = "cv_draft_chat", "Chat editor CV"
         COVER_LETTER_DRAFT_CHAT = "cover_letter_draft_chat", "Chat editor cover letter"
+        # Sprint 91: compilazione e invio delle candidature (agente).
+        JOB_APPLICATION = "job_application", "Candidatura (agente)"
 
     class Status(models.TextChoices):
         SUCCESS = "success", "Successo"

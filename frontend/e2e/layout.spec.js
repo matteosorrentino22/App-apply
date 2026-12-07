@@ -85,6 +85,24 @@ ApplicationAnswers.objects.create(user=u, work_authorizations=[{"country": "Repu
   custom_answers=[{"question": "Perché vuoi lavorare con noi? Raccontaci la tua motivazione in breve", "answer": "Motivazione " * 40}])
 `
 
+// Sprint 91: stati dell'agente con testi lunghi (nessun browser né AI).
+const AGENT_DATA = `
+from apps.applications.models import JobApplication
+from apps.jobs.models import Job
+from django.utils import timezone
+job = Job.objects.get(pk=__JOB__)
+long = "Valore molto lungo da controllare nell'impaginazione " * 6
+summary = [{"key": f"text:f{i}", "label": "Domanda del modulo con un'etichetta lunghissima numero %d" % i, "value": long, "source": src, "kind": "fill"}
+           for i, src in enumerate(["answers", "profile", "cv", "cover_letter", "user", "chosen", "skipped"])]
+JobApplication.objects.filter(job=job).update(status="ready_to_submit", form_url="https://boards.greenhouse.io/example/jobs/1",
+  form_host="boards.greenhouse.io", summary=summary, progress_page=3, run_date=timezone.localdate())
+other = Job.objects.filter(user=job.user, external_id="e2e-2").first()
+JobApplication.objects.filter(job=other).update(status="needs_input", form_url="https://jobs.lever.co/example/1", form_host="jobs.lever.co",
+  pending_questions=[{"id": "q1", "label": "Descrivi un progetto internazionale complesso che hai gestito, con budget e risultati " * 2, "kind": "text", "options": [], "field_label": "Progetto"},
+                     {"id": "q2", "label": "Disponibilità a trasferte frequenti in tutta Europa?", "kind": "choice", "options": ["Sempre disponibile", "Solo occasionalmente", "Mai", "Da valutare insieme"], "field_label": "Trasferte"}])
+print("OTHER", other.id)
+`
+
 let suffix = 0
 async function longDataUser(page, request) {
   suffix += 1
@@ -316,6 +334,36 @@ test('impaginazione: dimensione del testo Grande', async ({ page, request }, tes
     await expect(page.getByRole('dialog')).toBeVisible({ timeout: 20000 })
     await check(page, testInfo, 'large-new-search', all)
     await page.keyboard.press('Escape')
+  }
+  expect(all, all.join('\n')).toEqual([])
+})
+
+// Sprint 91: pronta da inviare, servono risposte e filtri della lista con il
+// numero staccato, in italiano e in inglese, anche con il testo Grande.
+test('impaginazione: compilazione automatica delle candidature', async ({ page, request }, testInfo) => {
+  const jobId = await longDataUser(page, request)
+  python(['shell'], APPLICATION_DATA.replace('__JOB__', jobId))
+  const otherId = python(['shell'], AGENT_DATA.replace('__JOB__', jobId)).match(/OTHER (\d+)/)[1]
+  const visit = async (all, prefix) => {
+    await page.goto('/applications')
+    await expect(page.getByTestId('application-card').first()).toBeVisible({ timeout: 20000 })
+    await check(page, testInfo, `${prefix}agent-list`, all)
+    await page.goto(`/applications/${jobId}`)
+    await expect(page.getByTestId('application-summary')).toBeVisible({ timeout: 20000 })
+    await check(page, testInfo, `${prefix}agent-ready`, all)
+    await page.goto(`/applications/${otherId}`)
+    await expect(page.getByTestId('application-question').first()).toBeVisible({ timeout: 20000 })
+    await check(page, testInfo, `${prefix}agent-questions`, all)
+  }
+  await eachWidth(page, testInfo, (all) => visit(all, ''))
+  await page.evaluate(() => {
+    window.localStorage.setItem('appapply.textSize', 'large')
+    window.localStorage.setItem('app_apply_lang', 'en')
+  })
+  const all = []
+  for (const width of testInfo.project.name === 'chromium' ? [360] : [null]) {
+    if (width) await page.setViewportSize({ width, height: 800 })
+    await visit(all, 'large-en-')
   }
   expect(all, all.join('\n')).toEqual([])
 })
