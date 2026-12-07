@@ -1,6 +1,6 @@
 # Sprint 91 — Candidatura automatica (agente)
 
-> **Periodo:** 2026-12-06 · **Branch:** `sprint-91-candidatura-automatica` (da `main` al commit a2e0df3, dopo il rilascio dello Sprint 90) · **Stato:** **implementato e verificato sul branch (2026-12-07), in attesa di revisione: niente merge né deploy senza OK del committente**.
+> **Periodo:** 2026-12-06 · **Branch:** `sprint-91-candidatura-automatica` (da `main` al commit a2e0df3, dopo il rilascio dello Sprint 90) · **Stato:** **rilasciato in produzione il 2026-12-07** (merge in `main` e deploy con l'OK del committente).
 
 ## Input
 Seconda parte delle Candidature (Sprint 90). Riferimento tecnico: `Docs/design/CANDIDATURE-PROPOSTA.md` §6–§8, §13. Decisioni: `SPEC-DELTA.md` **A32, A34(b)**. Mockup: `candidatura-in-compilazione`, `candidature-notifiche`, `candidatura-servono-risposte`, `candidatura-pronta` (e la lista con i nuovi stati).
@@ -87,3 +87,6 @@ Vedi `Docs/design/SCREENS.md` (Sprint 90–91): pagina del modulo senza totale, 
 - e2e: **108 test verdi** (suite completa, un worker) più il nuovo test di impaginazione delle schermate dell'agente (3 su 3: chromium, iPhone 13, iPhone SE).
 - Frontend: chiavi di traduzione presenti in it/en, oxlint senza errori, build riuscita.
 - Nessuna candidatura reale, nessuna lettura di LinkedIn e nessuna chiamata AI nei test.
+
+## Rilascio (2026-12-07)
+Con l'OK del committente: merge fast-forward in `main`, deploy da `docker-compose.prod.yml` secondo `DEPLOY.md` §4.15 (dettagli in §9). Verificati migrazioni, task periodico, `worker-apply` pronto, Chromium avviabile nel container, informativa 1.4, sito e API 200. **Da fare:** prima candidatura reale da un account Executive di prova del committente, per verificare la lettura del link da LinkedIn e misurare il costo su Langfuse.
