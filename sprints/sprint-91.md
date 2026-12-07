@@ -1,6 +1,6 @@
 # Sprint 91 — Candidatura automatica (agente)
 
-> **Periodo:** 2026-12-06 · **Branch:** da creare da `main` **dopo il rilascio dello Sprint 90** · **Stato:** **progettato e approvato (mockup), da implementare dopo lo Sprint 90**.
+> **Periodo:** 2026-12-06 · **Branch:** `sprint-91-candidatura-automatica` (da `main` al commit a2e0df3, dopo il rilascio dello Sprint 90) · **Stato:** **progettato e approvato (mockup), da implementare**.
 
 ## Input
 Seconda parte delle Candidature (Sprint 90). Riferimento tecnico: `Docs/design/CANDIDATURE-PROPOSTA.md` §6–§8, §13. Decisioni: `SPEC-DELTA.md` **A32, A34(b)**. Mockup: `candidatura-in-compilazione`, `candidature-notifiche`, `candidatura-servono-risposte`, `candidatura-pronta` (e la lista con i nuovi stati).
@@ -13,6 +13,9 @@ Seconda parte delle Candidature (Sprint 90). Riferimento tecnico: `Docs/design/C
 - **Conferma obbligatoria prima dell'invio:** stato **Pronta da inviare** con notifica, screenshot del modulo compilato, riepilogo campo → valore con la **fonte** di ogni valore ("Risposte standard", "Dal profilo", "Dalla cover letter", "Scelto da noi"). "Invia candidatura" / "Annulla".
 - **Inviata:** screenshot della conferma, job in "Candidatura fatta", notifica.
 - **Riserva:** Easy Apply di LinkedIn, login/registrazione, captcha, test → **Da fare a mano** (flusso dello Sprint 90, con il motivo). Errori tecnici → **Fallita**, si può riprovare.
+
+## Correzioni dello Sprint 90 da includere
+- **Filtri della sezione Candidature:** il numero è attaccato all'etichetta ("Da fare0", "Inviate25"). Va staccato con uno spazio o mostrato come nel mockup `candidature-lista` ("Da fare 3": numero dopo l'etichetta, separato e un po' più tenue). Verificare anche in inglese e con la dimensione del testo Grande.
 
 ## Indicazioni per chi implementa (non vincolanti)
 - Componenti approvate dal committente: **Playwright + Chromium** nell'immagine e un **processo Celery dedicato** (`worker-apply`, coda `apply`, concorrenza 1), stessa immagine di web/worker/beat. Controllare la memoria libera prima di avviare una sessione del browser; se il VPS non basta, segnalarlo (il committente è d'accordo a ingrandirlo).
