@@ -1,6 +1,6 @@
 # Sprint 90 — Candidature (fase manuale) e piano Executive
 
-> **Periodo:** 2026-12-06 · **Branch:** `sprint-90-candidature` (da `main` al commit f28352d, mai su `main`) · **Stato:** **implementato e verificato sul branch** (2026-12-07); merge e deploy **non fatti**, in attesa dell'OK del committente. Lo **Sprint 91** (agente automatico) parte dopo il rilascio di questo.
+> **Periodo:** 2026-12-06 · **Branch:** `sprint-90-candidature` (da `main` al commit f28352d, mai su `main`) · **Stato:** **rilasciato in produzione il 2026-12-07** (OK del committente; merge fast-forward su `main`, deploy secondo `DEPLOY.md` §4.14). Lo **Sprint 91** (agente automatico) parte dopo il rilascio di questo.
 
 ## Input
 Il committente vuole automatizzare le candidature. Riferimento tecnico: `Docs/design/CANDIDATURE-PROPOSTA.md` (proposta del 2026-12-06), rivista con il committente. Decisioni: `Docs/design/SPEC-DELTA.md` **A29, A30, A31, A33, A34(a)**. Mockup approvati in `Docs/design/mockups/` (`SCREENS.md`, "Sprint 90–91"). Requisito trasversale: app "executive", **pochi tocchi da telefono**; quando l'utente decide di candidarsi deve vedere soprattutto **le azioni che gli sono richieste**.
@@ -78,7 +78,7 @@ Sui job raccolti negli ultimi 30 giorni: quanti sono Easy Apply di LinkedIn e qu
 - Durante gli e2e `web`, `worker` e `beat` di produzione fermi dalle 00:01:06 alle 00:44:43 UTC del 2026-12-07 (nessuna raccolta in programma prima delle 07:00, backup alle 03:30), riavviati con il codice di prima (nessun deploy), API 200, stack da un solo file compose.
 
 ## Da fare prima del rilascio
-- OK del committente su merge e deploy (procedura in `DEPLOY.md` §4.14); al primo accesso tutti riaccettano l'informativa 1.3.
+- ~~OK del committente su merge e deploy~~ fatto il 2026-12-07 (35 candidature Inviate dalla migrazione); al primo accesso tutti riaccettano l'informativa 1.3.
 - Validare il testo del consenso ai dati sensibili.
 - Assegnare il piano Executive dall'Admin a chi deve provarlo.
 
