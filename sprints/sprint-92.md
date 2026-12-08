@@ -163,7 +163,7 @@ Nessuna notifica quando la candidatura sarà automatica: lo si vede dal bollino,
 
 ## Verifica
 - **Backend:** 609 test Django, tutti verdi (`-e DJANGO_DEBUG=true -e REGISTRATION_INVITE_CODE=`, Postgres usa e getta); 28 nuovi in `test_sprint92.py`, con il sito finto in locale (`test_sites/`), Google finto e modello finto: nessuna chiamata a Google, Apify, LinkedIn o siti reali. `makemigrations --check`: nessuna differenza.
-- **e2e** (Chromium, stack usa e getta con la produzione accesa, quindi senza il server di anteprima): `applications.spec.js` 6/6 (nuovo test "link al modulo dell'azienda (stati finti)"), `layout.spec.js` 9/9. Le schermate dello Sprint 92 non sono ancora in `layout.spec.js` (testi lunghi, inglese, testo Grande); Firefox/WebKit e gli altri file non rilanciati.
+- **e2e** (Chromium, stack usa e getta con la produzione accesa, quindi senza il server di anteprima): `applications.spec.js` 6/6 (nuovo test "link al modulo dell'azienda (stati finti)"), `layout.spec.js` 9/9. Le schermate dello Sprint 92 sono state aggiunte a `layout.spec.js` nel controllo prima del rilascio (punto sotto); gli altri file e2e non sono stati rilanciati.
 - **Controllo prima del rilascio (2026-12-08):** aggiunto a `layout.spec.js` il test "link al modulo dell'azienda" (lista con Automatica / Serve il link / Easy Apply con un'azienda lunghissima, Serve il link anche con l'errore del link di LinkedIn, controllo del link, modulo trovato con il bollino, Da fare a mano con link diretto e motivo; italiano e inglese con il testo Grande). Esito: **30/30** su Chromium (360/390/1280 px), iPhone 13 e iPhone SE; `applications.spec.js` 6/6 dopo le correzioni. Problemi trovati e corretti:
   - nella card della lista, con un'azienda lunga, il motivo ("Easy Apply di LinkedIn", "modulo non trovato", "il portale chiede un account") spariva nel troncamento della riga "azienda · motivo": ora l'azienda si accorcia e il motivo, se non sta sulla riga, va sotto intero (il test controlla che non sia tagliato);
   - il giro "in inglese" di `layout.spec.js` (anche quello dello Sprint 91) restava in italiano: dopo l'accesso la PWA usa la lingua salvata nell'account; il test ora cambia `interface_language` e controlla `lang="en"`.
@@ -183,10 +183,10 @@ Nessuna notifica quando la candidatura sarà automatica: lo si vede dal bollino,
 - prima ricerca reale e misura dei costi dopo il rilascio;
 - riaccettazione dell'informativa 1.5 da parte di tutti gli utenti al primo accesso;
 - piano Apify condiviso con le raccolte (punto 3);
-- schermate dello Sprint 92 da aggiungere a `layout.spec.js`.
 
 ## Rilascio (2026-12-08)
 - Prima: nessuna raccolta negli ultimi 30 minuti, nessuna candidatura in coda o in compilazione, worker vuoti; backup locale; tag `pre-sprint92` delle immagini; fast-forward di `main`.
 - Build e `up -d` da `docker-compose.prod.yml`. **Problema:** con il solo `build web` (come scritto in `DEPLOY.md`) `worker`, `worker-apply` e `beat` erano ripartiti con l'immagine vecchia: ricostruiti e riavviati subito (pochi minuti con il codice vecchio, nessun task in corso); `DEPLOY.md` §4.16 corretto.
 - Verifiche: migrazione `applications/0005_link_search` applicata; `worker-apply` `ready` con `find_form_link` registrato; informativa **1.5** attiva (le API chiedono di riaccettarla, come previsto); Admin delle ricerche e dei siti carriere 200 con il credito Apify del mese (6 % usato); home, login e API 200; nessun errore nei log.
 - Nessuna ricerca reale fatta durante il rilascio: la prima la fa il committente da un account Executive di prova.
+- Ricontrollo dopo il rilascio (stessa giornata, sessione ripresa): stack tutto da `docker-compose.prod.yml`, codice nuovo in `web`, `worker`, `worker-apply` e `beat`, `0005_link_search` applicata, `worker-apply` `ready` con `find_form_link`, informativa 1.5 (le API rispondono 403 "devi accettare l'informativa" finché non la si riaccetta, come previsto), credito Apify in Admin (6 % del mese), home e Admin 200, nessun errore nei log, nessuna ricerca del modulo avviata. Rilanciati su iPhone SE i due test di impaginazione delle candidature: verdi.
