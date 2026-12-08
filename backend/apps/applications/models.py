@@ -112,6 +112,11 @@ class JobApplication(models.Model):
         # migrazione dei job già segnati (Sprint 90).
         MANUAL_MARK = "manual_mark", "Candidatura fatta"
 
+    class LinkKind(models.TextChoices):
+        NONE = "", "—"
+        FORM = "form", "Modulo"
+        POSTING = "posting", "Annuncio"
+
     class Reason(models.TextChoices):
         # Perché una candidatura è "Da fare a mano" o "Non riuscita".
         NONE = "", "—"
@@ -121,6 +126,11 @@ class JobApplication(models.Model):
         LOGIN_REQUIRED = "login_required", "Il sito chiede un accesso"
         # Sprint 92: il sito risponde 403/429 o con una pagina di verifica.
         SITE_BLOCKED = "site_blocked", "Il sito blocca l'assistente"
+        # Sprint 93: annuncio trovato ma pagina vuota o illeggibile (senza blocco).
+        UNREADABLE = "unreadable", "Annuncio non leggibile"
+        # Sprint 93: catena del certificato non verificabile neanche con
+        # l'AIA: la pagina si legge ma non ci mandiamo i dati dell'utente.
+        CERTIFICATE = "certificate", "Certificato del sito non verificabile"
         USER_CHOICE = "user_choice", "Scelta dell'utente"
         CAPTCHA = "captcha", "Verifica anti-robot"
         ASSESSMENT = "assessment", "Test o colloquio registrato"
@@ -155,6 +165,11 @@ class JobApplication(models.Model):
     form_system = models.CharField(max_length=60, blank=True, default="")
     link_state = models.CharField(max_length=10, choices=LinkState.choices, blank=True, default="")
     link_requested_at = models.DateTimeField(null=True, blank=True)
+    # Sprint 93 (A36b): che cosa è `form_url` ("form" il modulo, "posting"
+    # l'annuncio: modulo non ancora visto) e il sito carriere conosciuto,
+    # mostrato in "Serve il link". Mai una pagina carriere chiamata "modulo".
+    link_kind = models.CharField(max_length=10, choices=LinkKind.choices, blank=True, default="")
+    careers_url = models.CharField(max_length=2000, blank=True, default="")
     reason = models.CharField(max_length=20, choices=Reason.choices, blank=True, default="")
     # Piano di compilazione per la ripresa e l'invio (§7.2 della proposta):
     # [{page, op, key, label, value, source, document}] e, per pagina, il
@@ -265,6 +280,10 @@ class FormLinkSearch(models.Model):
         ACCOUNT = "account", "Account obbligatorio"
         CAPTCHA = "captcha", "Verifica anti-robot"
         BLOCKED = "blocked", "Sito che blocca"
+        # Sprint 93: annuncio trovato, modulo non ancora visto (lo apre la
+        # compilazione) / annuncio trovato ma illeggibile.
+        POSTING = "posting", "Annuncio trovato, modulo non visto"
+        UNREADABLE = "unreadable", "Annuncio non leggibile"
         NOT_FOUND = "not_found", "Non trovato"
         ERROR = "error", "Errore tecnico"
 
@@ -289,7 +308,10 @@ class FormLinkSearch(models.Model):
     google_queries = models.PositiveSmallIntegerField(default=0)
     apify_cost = models.DecimalField(max_digits=8, decimal_places=4, default=0)
     ai_cost = models.DecimalField(max_digits=8, decimal_places=4, default=0)
-    note = models.CharField(max_length=300, blank=True, default="")
+    note = models.CharField(max_length=1000, blank=True, default="")
+    # Sprint 93: certificato del sito ("chain_completed" intermedio dall'AIA,
+    # "unverified" catena incompleta accettata, "refused" rifiutato).
+    certificate = models.CharField(max_length=16, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

@@ -37,7 +37,9 @@ class LinkHelpersTests(TestCase):
         self.assertTrue(valid_form_url("https://93.184.216.34/jobs/1"))
 
     def test_force_lang_and_title_similarity(self):
-        self.assertEqual(force_lang("https://x.example/es/jobs/1", "de"), "https://x.example/de/jobs/1")
+        # Sprint 93: un segmento /es/ da solo non si cambia (spesso è un
+        # percorso che non esiste nelle altre lingue): valgono gli hreflang.
+        self.assertEqual(force_lang("https://x.example/es/jobs/1", "de"), "https://x.example/es/jobs/1")
         self.assertEqual(force_lang("https://x.example/ja_JP/job/1?lang=ja", "en"), "https://x.example/en_US/job/1?lang=en")
         self.assertEqual(force_lang("https://x.example/fr-ch/job", "de"), "https://x.example/de-ch/job")
         self.assertEqual(force_lang("https://x.example/jobs/1", "de"), "https://x.example/jobs/1")
@@ -345,8 +347,11 @@ class LinkFinderWithFakeSiteTests(TestCase):
             self.assertEqual(LinkFinder(job, site=site, google=False).find().outcome, "not_found")
 
     def test_blocked_site_stops_and_is_reported(self):
+        # Sprint 93: un blocco prima dell'annuncio non è "Bloccato" ma
+        # "Serve il link"; il motivo tecnico resta nella nota.
         result, model, _ = self._find(site=CareerSite(careers_url=f"{self.base}/blocked/careers", origin="cache"))
-        self.assertEqual((result.outcome, result.url), ("blocked", f"{self.base}/blocked/careers"))
+        self.assertEqual((result.outcome, result.url), ("not_found", ""))
+        self.assertIn("HTTP 403", result.note)
 
     def test_user_link_goes_from_the_posting_to_the_form(self):
         result, model, searches = self._find(user_url=f"{self.base}/posting.html")

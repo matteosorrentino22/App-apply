@@ -409,7 +409,7 @@ APPLY_SAFETY_MAX_COST_USD = Decimal(os.environ.get("APPLY_SAFETY_MAX_COST_USD", 
 BEDROCK_LINK_MODEL = os.environ.get("BEDROCK_LINK_MODEL", "eu.anthropic.claude-haiku-5-5")
 LINK_SEARCH_ENABLED = os.environ.get("LINK_SEARCH_ENABLED", "true").lower() == "true"
 LINK_CACHE_DAYS = int(os.environ.get("LINK_CACHE_DAYS", "30"))
-LINK_MAX_GOOGLE_QUERIES = int(os.environ.get("LINK_MAX_GOOGLE_QUERIES", "3"))
+LINK_MAX_GOOGLE_QUERIES = int(os.environ.get("LINK_MAX_GOOGLE_QUERIES", "5"))
 # Navigazione come una persona: limiti rigidi per tentativo (il tempo vale
 # anche durante il caricamento delle pagine); al massimo due tentativi.
 LINK_NAV_MAX_STEPS = int(os.environ.get("LINK_NAV_MAX_STEPS", "15"))

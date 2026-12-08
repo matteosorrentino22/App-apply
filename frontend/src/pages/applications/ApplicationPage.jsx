@@ -192,7 +192,13 @@ function PackageSheet({ open, onOpenChange, application, onOpenForm, onAlreadySe
           {formUrl ? (
             <Button size="lg" onClick={onOpenForm}>
               <ExternalLink className="h-5 w-5" aria-hidden="true" />
-              {linkedin ? t('applications.openFormLinkedin') : application.form_url ? t('applications.openFormCompany') : t('applications.openForm')}
+              {linkedin
+                ? t('applications.openFormLinkedin')
+                : application.form_url && application.link_kind === 'posting'
+                  ? t('applications.openPostingCompany')
+                  : application.form_url
+                    ? t('applications.openFormCompany')
+                    : t('applications.openForm')}
             </Button>
           ) : null}
           <Button variant={formUrl ? 'text' : 'primary'} size={formUrl ? 'default' : 'lg'} onClick={onAlreadySent}>
@@ -209,8 +215,17 @@ function PackageSheet({ open, onOpenChange, application, onOpenForm, onAlreadySe
 function manualText(application, t) {
   const reason = application.manual_reason
   const name = application.ats
-  if (['login_required', 'captcha', 'site_blocked', 'user_choice'].includes(reason) && application.form_url) {
-    const key = reason === 'login_required' && name ? 'manualBanner_login_required_named' : `manualBanner_${reason}`
+  if (['login_required', 'captcha', 'site_blocked', 'unreadable', 'certificate', 'user_choice'].includes(reason) && application.form_url) {
+    // Sprint 93: con il link all'annuncio (sito che blocca dopo averlo
+    // trovato) il testo parla dell'annuncio, mai di un modulo.
+    const key =
+      reason === 'login_required' && application.link_kind === 'posting'
+        ? 'manualBanner_login_required_posting'
+        : reason === 'login_required' && name
+          ? 'manualBanner_login_required_named'
+          : reason === 'site_blocked' && application.link_kind === 'posting'
+            ? 'manualBanner_site_blocked_posting'
+            : `manualBanner_${reason}`
     return t(`applications.${key}`).replace('{name}', name)
   }
   return t(`applications.manualReason_${reason}`)
@@ -606,7 +621,7 @@ export default function ApplicationPage() {
                     {application.form_url ? (
                       <Button variant="secondary" onClick={openForm} data-testid="open-company-form">
                         <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                        {t('applications.openForm')}
+                        {application.link_kind === 'posting' ? t('applications.openPostingCompany') : t('applications.openForm')}
                       </Button>
                     ) : null}
                     {application.manual_reason === 'no_form_link' ? (

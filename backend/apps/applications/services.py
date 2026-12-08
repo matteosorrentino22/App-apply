@@ -147,6 +147,7 @@ def start_link_search(application, user_url=""):
     from urllib.parse import urlsplit
 
     application.reason = ""
+    application.link_kind = ""
     application.link_requested_at = timezone.now()
     application.dispatched_at = None
     if user_url:

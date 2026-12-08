@@ -113,12 +113,18 @@ Codice dello Sprint 91: `pages/applications/AgentViews.jsx` (`AgentProgress`, `Q
 - nella card della lista, con un nome d'azienda lungo, il motivo ("Easy Apply di LinkedIn", "modulo non trovato", …) va su una riga a sé invece di essere tagliato insieme all'azienda (nel mockup le aziende sono corte e tutto sta su una riga);
 - le notifiche (`candidature-notifiche-link`) hanno i testi del mockup; per i motivi senza testo breve resta la notifica generica "da fare a mano" dello Sprint 91.
 
-### Sprint 93 — Correzioni delle candidature (**progettato**, da implementare)
+### Sprint 93 — Correzioni delle candidature (**implementato** nello Sprint 93)
 
 | Mockup | Cosa mostra | Sprint |
 |---|---|---|
 | `candidature-aggiorna`, `candidature-aggiorna-in-corso` | Pulsante **Aggiorna** accanto al titolo (rotellina mentre aggiorna) e riga "Aggiornata alle HH:MM · si aggiorna da sola mentre cerchiamo i moduli" | 93 |
 | `candidatura-serve-link-sito` | "Serve il link" con il riquadro **Sito dell'azienda** ("Apri il sito dell'azienda", "oppure apri l'annuncio su LinkedIn") e campo per il link dell'annuncio o del modulo | 93 |
+
+**Differenze dell'implementazione dai mockup** (Sprint 93):
+- **Aggiorna** è il `Button` secondario del design system (44 px, bordo, icona `RefreshCw` di lucide); la rotellina è lo `Spinner` dell'app al posto dell'icona, non il cerchio del mockup. Il pulsante c'è anche durante il primo caricamento (disattivato) e con l'errore di rete (la lista già caricata resta visibile sotto l'avviso); nella pagina bloccata di Free e Pro non c'è;
+- la riga "Aggiornata alle HH:MM" usa l'ora del dispositivo nel formato della lingua (24 ore anche in inglese); la nota " · si aggiorna da sola mentre cerchiamo i moduli" compare con una ricerca o un controllo del link, In coda, In compilazione o Invio in corso; il CV "Generalo tu" in background fa ricaricare la lista ma non mostra la nota;
+- in **Serve il link** senza sito carriere noto restano i tre passi "Come trovarlo" dello Sprint 92, con i testi nuovi in alto e sul campo ("Link dell'annuncio o del modulo" e la riga "Va bene sia la pagina dell'annuncio…"); l'icona del riquadro **Sito dell'azienda** è `Building2` di lucide; "oppure apri l'annuncio su LinkedIn" è un pulsante di testo piccolo, visibile solo se c'è il link dell'annuncio;
+- **senza mockup:** "Da fare a mano" con il link all'annuncio (sito che blocca dopo averlo trovato) usa la schermata dello Sprint 92 con il testo "Abbiamo trovato l'annuncio: aprilo e copia da qui quello che ti chiede" e il pulsante "Apri l'annuncio sul sito dell'azienda"; stesso schema per i motivi nuovi "annuncio non leggibile" e "certificato del sito non verificabile" e per Workday con account ("Abbiamo trovato l'annuncio: aprilo e tocca Candidati").
 
 ## 5. Accesso, onboarding, legale
 | Mockup | Codice | Cosa cambia |

@@ -18,6 +18,7 @@ from urllib.parse import urljoin, urlsplit
 
 from django.conf import settings
 
+from . import tls
 from .netguard import host_matches, is_public_url, registrable_domain
 
 logger = logging.getLogger(__name__)
@@ -107,7 +108,12 @@ class FormSession:
         # SSRF). La compilazione resta sui domini del modulo.
         self.any_public_host = any_public_host
         self.document_status = None
+        self.document_headers = {}
         self.blocked = []
+        # Sprint 93: host con la catena del certificato incompleta e come
+        # sono stati aperti ({host: (modo, contesto)}), con le note per Admin.
+        self.tls_hosts = {}
+        self.tls_events = []
         self._opening = False
         self._redirects = 0
         self._playwright = None
@@ -190,38 +196,95 @@ class FormSession:
         if request.resource_type in BLOCKED_RESOURCES or not request_allowed(url):
             self.blocked.append(urlsplit(url).hostname or url[:60])
             return route.abort("blockedbyclient")
+        host = (urlsplit(url).hostname or "").lower()
         if request.resource_type != "document":
+            if host in self.tls_hosts:
+                return self._fulfill_with_tls(route, request, url, host, document=False)
             return route.continue_()
         if not self._document_allowed(url):
-            self.blocked.append(urlsplit(url).hostname or url[:60])
+            self.blocked.append(host or url[:60])
             return route.abort("blockedbyclient")
+        if host in self.tls_hosts:
+            return self._fulfill_with_tls(route, request, url, host, document=True)
         # Documento: la richiesta la fa Playwright senza seguire i
         # reindirizzamenti, così ogni passo torna qui ed è controllato.
         try:
             response = route.fetch(max_redirects=0)
         except Exception:
+            # Sprint 93: forse la catena del certificato è incompleta.
+            if urlsplit(url).scheme == "https" and self._repair_tls(url, host):
+                return self._fulfill_with_tls(route, request, url, host, document=True)
             return route.abort("failed")
+        if not self._document_response(request, url, response.status, response.headers):
+            return route.abort("blockedbyclient")
+        return route.fulfill(response=response)
+
+    def _document_response(self, request, url, status, headers):
+        """Stato e reindirizzamenti di un documento; False se va bloccato."""
         try:
             main_frame = self.page is not None and request.frame == self.page.main_frame
         except Exception:
             main_frame = False
         if main_frame:
-            self.document_status = response.status
-        location = response.headers.get("location")
-        if 300 <= response.status < 400 and location:
+            self.document_status = status
+            self.document_headers = {k.lower(): v for k, v in (headers or {}).items()}
+        location = (headers or {}).get("location")
+        if 300 <= status < 400 and location:
             target = urljoin(url, location)
             if not request_allowed(target):
                 self.blocked.append(urlsplit(target).hostname or target[:60])
-                return route.abort("blockedbyclient")
+                return False
             # Durante l'apertura del link (spesso un link di tracciamento) i
             # reindirizzamenti fissano i domini del modulo; dopo, no.
             if self._opening:
                 self._redirects += 1
                 if self._redirects > MAX_REDIRECTS:
-                    return route.abort("blockedbyclient")
+                    return False
                 host = (urlsplit(target).hostname or "").lower()
                 self.allowed_domains.update({host, registrable_domain(host)})
-        return route.fulfill(response=response)
+        return True
+
+    def _repair_tls(self, url, host):
+        """Strada 1 (intermedio dall'AIA) o 2 (solo catena incompleta, mai
+        certificati scaduti, di altri domini o autofirmati): vedi tls.py."""
+        parts = urlsplit(url)
+        try:
+            found = tls.diagnose(host, parts.port or 443, allowed=request_allowed)
+        except tls.TlsRefused as exc:
+            self.tls_events.append({"host": host, "mode": "refused", "note": f"{host}: {exc}"[:200]})
+            return False
+        except Exception as exc:
+            logger.info("Controllo del certificato non riuscito (%s)", type(exc).__name__)
+            return False
+        if found is None:
+            return False
+        mode, context, note = found
+        if mode == tls.MODE_UNVERIFIED and not self.any_public_host:
+            # La connessione non verificata serve solo a leggere pagine
+            # pubbliche nella ricerca del link: compilazione e invio (CV e
+            # dati dell'utente) solo con la catena verificata.
+            note = f"{host}: catena incompleta, niente dati su una connessione non verificata"
+            self.tls_events.append({"host": host, "mode": "refused", "note": note})
+            return False
+        self.tls_hosts[host] = (mode, context)
+        self.tls_events.append({"host": host, "mode": mode, "note": note[:200]})
+        logger.info("Certificato: %s", note)
+        return True
+
+    def _fulfill_with_tls(self, route, request, url, host, document):
+        _mode, context = self.tls_hosts[host]
+        try:
+            headers = request.all_headers()
+        except Exception:
+            headers = dict(request.headers)
+        try:
+            status, response_headers, body = tls.fetch(url, request.method, headers, request.post_data_buffer, context)
+        except Exception as exc:
+            logger.info("Pagina con il certificato riparato non letta (%s)", type(exc).__name__)
+            return route.abort("failed")
+        if document and not self._document_response(request, url, status, response_headers):
+            return route.abort("blockedbyclient")
+        return route.fulfill(status=status, headers=response_headers, body=body)
 
     # -- navigazione -----------------------------------------------------
     def goto(self, url, timeout_ms=None, settle_ms=5000):

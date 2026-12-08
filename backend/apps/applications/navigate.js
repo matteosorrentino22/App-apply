@@ -36,6 +36,19 @@
   }
   const fields = Array.from(document.querySelectorAll('input, textarea, select'))
     .filter((el) => visible(el) && !['hidden', 'submit', 'button', 'search', 'checkbox', 'radio'].includes((el.type || '').toLowerCase()))
+  // Sprint 93: versioni linguistiche dichiarate (hreflang) e selettore di
+  // lingua (link "Deutsch", "Français", "FR"…): i percorsi possono essere
+  // tradotti, quindi non si indovinano.
+  const LANG_NAMES = { deutsch: 'de', de: 'de', 'français': 'fr', francais: 'fr', fr: 'fr', italiano: 'it', it: 'it', english: 'en', en: 'en' }
+  const alternates = []
+  for (const el of document.querySelectorAll('link[rel="alternate"][hreflang], a[hreflang], a[lang][href], a[href]')) {
+    if (alternates.length >= 12) break
+    const href = el.href || ''
+    if (!/^https?:/.test(href)) continue
+    let code = el.getAttribute('hreflang') || (el.tagName === 'A' ? el.getAttribute('lang') : '') || ''
+    if (!code && el.tagName === 'A') code = LANG_NAMES[clean(el.innerText, 20).toLowerCase()] || ''
+    if (code && code.toLowerCase() !== 'x-default') alternates.push({ lang: code.slice(0, 10), href: href.slice(0, 300) })
+  }
   const iframes = Array.from(document.querySelectorAll('iframe')).map((frame) => frame.src || '').filter(Boolean).slice(0, 10)
   const captchaFrames = Array.from(document.querySelectorAll('iframe')).filter((frame) => /recaptcha|hcaptcha|turnstile|challenges\.cloudflare/i.test(frame.src || ''))
   // Solo una verifica da risolvere conta: il badge del reCAPTCHA invisibile no.
@@ -53,5 +66,6 @@
     password: Array.from(document.querySelectorAll('input[type="password"]')).some(visible),
     captcha: visibleCaptcha,
     iframes,
+    alternates,
   }
 }

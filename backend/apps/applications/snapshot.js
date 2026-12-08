@@ -7,6 +7,10 @@
   const MAX_FIELDS = 200
   const MAX_BUTTONS = 60
   const SUBMIT_RE = /\b(submit|send|apply|invia|inviare|candidati|candidatura|candidarsi|bewerb\w*|absenden|postuler|envoyer|enviar|postular|solicitar)\b/i
+  // Sprint 93 (A36f): pulsanti d'ingresso che aprono il modulo (anche nella
+  // stessa pagina o in una finestra), mai i testi da invio ("Submit",
+  // "Invia", "Envoyer", "Absenden").
+  const ENTRY_RE = /^\s*(apply|apply now|apply for this job|apply for this position|postuler|postuler maintenant|je postule|bewerben|jetzt bewerben|hier bewerben|candidati|candidati ora|candidarsi|candidatura|postular|solicitar)\s*[!.›»>→]*\s*$/i
   const NEXT_RE = /\b(next|continue|continua|avanti|prosegui|procedi|weiter|suivant|siguiente|review|riepilogo|save and continue|salva e continua)\b/i
   const clean = (value, max = 300) => (value || '').replace(/\s+/g, ' ').trim().slice(0, max)
   window.__aaSeq = window.__aaSeq || 0
@@ -116,7 +120,7 @@
     const typeSubmit = el.tagName !== 'A' && ((el.getAttribute('type') || (el.tagName === 'BUTTON' ? 'submit' : '')).toLowerCase() === 'submit')
     // Pulsante d'invio: nel modulo, con un testo da invio e non da "Avanti".
     const submitLike = !isLink && (inForm || typeSubmit) && SUBMIT_RE.test(label) && !NEXT_RE.test(label)
-    buttons.push({ id: tag(el), key: keyFor(`button:${label}`), label, kind: isLink ? 'link' : 'button', submit_like: submitLike })
+    buttons.push({ id: tag(el), key: keyFor(`button:${label}`), label, kind: isLink ? 'link' : 'button', submit_like: submitLike, entry_like: submitLike && ENTRY_RE.test(label) })
   }
 
   const errors = []

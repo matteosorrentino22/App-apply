@@ -65,8 +65,8 @@ class FormLinkSearchAdmin(admin.ModelAdmin):
     # Sprint 92: misura di ogni ricerca del link; in cima il riepilogo con le
     # percentuali e il credito Apify.
     list_display = ("created_at", "company", "outcome", "strategy", "careers_from", "confidence", "system", "steps", "seconds",
-                    "google_queries", "apify_cost", "ai_cost")
-    list_filter = ("outcome", "strategy", "careers_from", "confidence", "system")
+                    "google_queries", "apify_cost", "ai_cost", "certificate")
+    list_filter = ("outcome", "strategy", "careers_from", "confidence", "system", "certificate")
     search_fields = ("company", "form_host", "note")
     raw_id_fields = ("application",)
     readonly_fields = [f.name for f in FormLinkSearch._meta.fields]
@@ -80,10 +80,12 @@ class FormLinkSearchAdmin(admin.ModelAdmin):
         total = rows.count()
         if total:
             outcomes = dict(rows.values_list("outcome").annotate(n=Count("id")))
-            found = sum(outcomes.get(k, 0) for k in ("form", "account", "captcha"))
+            found = sum(outcomes.get(k, 0) for k in ("form", "posting", "account", "captcha", "blocked", "unreadable"))
             pct = lambda n: f"{100 * n / total:.0f} %"  # noqa: E731
             labels = dict(FormLinkSearch.Outcome.choices)
-            parts = [f"{labels[k]} {pct(outcomes.get(k, 0))}" for k in ("form", "account", "captcha", "blocked", "not_found", "error")]
+            parts = [f"{labels[k]} {pct(outcomes.get(k, 0))}" for k in ("form", "posting", "account", "captcha", "blocked", "unreadable", "not_found", "error")]
+            # Sprint 93: siti con la catena del certificato incompleta.
+            certificates = dict(rows.exclude(certificate="").values_list("certificate").annotate(n=Count("id")))
             strategies = dict(rows.exclude(strategy="").values_list("strategy").annotate(n=Count("id")))
             averages = rows.aggregate(seconds=Avg("seconds"), steps=Avg("steps"), apify=Sum("apify_cost"), ai=Sum("ai_cost"))
             messages.info(
@@ -91,6 +93,7 @@ class FormLinkSearchAdmin(admin.ModelAdmin):
                 f"Ricerche: {total} · link trovati {pct(found)} · automatiche {pct(outcomes.get('form', 0))} · "
                 + " · ".join(parts)
                 + f" · per strategia: {', '.join(f'{k} {v}' for k, v in strategies.items()) or '—'}"
+                + f" · certificati: {', '.join(f'{k} {v}' for k, v in certificates.items()) or '—'}"
                 + f" · media {averages['seconds'] or 0:.0f} s e {averages['steps'] or 0:.1f} passi"
                 + f" · costo totale Apify {averages['apify'] or 0:.3f} $, Bedrock {averages['ai'] or 0:.3f} $",
             )

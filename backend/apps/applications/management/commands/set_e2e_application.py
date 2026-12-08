@@ -29,15 +29,23 @@ QUESTIONS = [
 
 
 FORM_URL = "https://careers.example-ats.example/jobs/1/apply"
+POSTING_URL = "https://careers.example-company.example/jobs/1"
 LINK_STATES = {
     "link_searching": {"status": "to_complete", "link_state": "searching", "form_url": "", "form_host": "", "form_system": "", "reason": ""},
     "link_checking": {"status": "to_complete", "link_state": "checking", "form_url": FORM_URL, "form_host": "careers.example-ats.example",
                       "form_system": "", "reason": ""},
     "link_found": {"status": "to_complete", "link_state": "done", "form_url": FORM_URL, "form_host": "careers.example-ats.example",
                    "form_system": "Recruitee", "reason": ""},
-    "needs_link": {"status": "needs_link", "link_state": "done", "form_url": "", "form_host": "", "form_system": "", "reason": ""},
+    "needs_link": {"status": "needs_link", "link_state": "done", "form_url": "", "form_host": "", "form_system": "", "reason": "", "link_kind": "", "careers_url": ""},
     "manual_account": {"status": "manual_required", "link_state": "done", "form_url": FORM_URL, "form_host": "careers.example-ats.example",
                        "form_system": "Workday", "reason": "login_required"},
+    # Sprint 93: "Serve il link" con il sito carriere noto e "Da fare a mano"
+    # con il link all'annuncio (sito che blocca dopo averlo trovato).
+    "needs_link_site": {"status": "needs_link", "link_state": "done", "form_url": "", "form_host": "", "form_system": "", "reason": "",
+                        "link_kind": "", "careers_url": "https://careers.example-company.example/jobs"},
+    "manual_blocked_posting": {"status": "manual_required", "link_state": "done", "form_url": POSTING_URL,
+                               "form_host": "careers.example-company.example", "form_system": "", "reason": "site_blocked",
+                               "link_kind": "posting", "careers_url": ""},
 }
 
 
@@ -50,6 +58,7 @@ class Command(BaseCommand):
         parser.add_argument("--status", required=True, choices=[
             "queued", "queued_later", "running", "needs_input", "ready_to_submit", "failed",
             "link_searching", "link_checking", "link_found", "needs_link", "manual_account",
+            "needs_link_site", "manual_blocked_posting",
         ])
 
     def handle(self, *args, **options):

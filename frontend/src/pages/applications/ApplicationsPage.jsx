@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ChevronRight, ListChecks, Lock, Send, Trash2 } from 'lucide-react'
+import { ChevronRight, ListChecks, Lock, RefreshCw, Send, Trash2 } from 'lucide-react'
 import { useAuth } from '../../auth/AuthContext'
 import { useLanguage } from '../../i18n/LanguageContext'
 import { createApplication, deleteApplication, fetchApplications } from '../../api/applications'
@@ -127,17 +127,21 @@ function ApplicationCard({ application, onRemove }) {
 }
 
 function ExecutiveView() {
-  const { t } = useLanguage()
+  const { t, lang } = useLanguage()
   const { showToast } = useToast()
   const [data, setData] = useState(null)
   const [error, setError] = useState(false)
   const [filter, setFilter] = useState('todo')
+  const [refreshing, setRefreshing] = useState(false)
+  const [updatedAt, setUpdatedAt] = useState(null)
+  const [visibleDoc, setVisibleDoc] = useState(() => document.visibilityState !== 'hidden')
 
   const load = useCallback(() => {
-    fetchApplications()
+    return fetchApplications()
       .then((result) => {
         setData(result)
         setError(false)
+        setUpdatedAt(new Date())
       })
       .catch(() => setError(true))
   }, [])
@@ -146,19 +150,39 @@ function ExecutiveView() {
     load()
   }, [load])
 
-  // Un CV "Generalo tu" in background si spunta da solo e l'agente va
-  // avanti da solo (Sprint 91): finché c'è qualcosa in corso la lista si
-  // ricarica ogni 10 secondi.
-  const generating = Boolean(
-    data?.applications.some(
-      (item) => item.actions.some((action) => action.generating) || (agentWorking(item) && !item.starts_later) || linkSearching(item),
-    ),
-  )
+  // Sprint 93 (A36a): "Aggiorna" a mano; la lista resta visibile e il
+  // pulsante mostra la rotellina.
+  async function refresh() {
+    if (refreshing) return
+    setRefreshing(true)
+    await load()
+    setRefreshing(false)
+  }
+
   useEffect(() => {
-    if (!generating) return undefined
+    const onVisibility = () => setVisibleDoc(document.visibilityState !== 'hidden')
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [])
+
+  // Finché c'è qualcosa in corso (ricerca o controllo del link, in coda, in
+  // compilazione, invio, CV "Generalo tu") la lista si ricarica ogni 10
+  // secondi, solo con la pagina visibile (Sprint 93). Al ritorno sulla
+  // pagina si ricarica subito.
+  const working = Boolean(
+    data?.applications.some((item) => (agentWorking(item) && !item.starts_later) || linkSearching(item)),
+  )
+  const generating = working || Boolean(data?.applications.some((item) => item.actions.some((action) => action.generating)))
+  useEffect(() => {
+    if (!generating || !visibleDoc) return undefined
     const timer = setInterval(load, 10000)
     return () => clearInterval(timer)
-  }, [generating, load])
+  }, [generating, visibleDoc, load])
+  useEffect(() => {
+    if (visibleDoc && generating) load()
+    // Solo al cambio di visibilità.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visibleDoc])
 
   async function handleRemove(application) {
     setData((current) => ({ ...current, applications: current.applications.filter((item) => item.id !== application.id) }))
@@ -180,12 +204,41 @@ function ExecutiveView() {
     })
   }
 
-  if (error) return <Banner variant="error">{t('common.genericError')}</Banner>
+  const header = (
+    // Con il testo Grande su schermi stretti il pulsante va sotto il titolo.
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+      <h1 className="min-w-0 text-[28px] font-bold leading-tight tracking-[-0.01em] text-foreground">{t('applications.navLink')}</h1>
+      <Button
+        variant="secondary"
+        className="min-h-[44px] shrink-0 gap-1.5 px-3.5 text-sm font-bold"
+        aria-label={t('applications.refreshLabel')}
+        aria-busy={refreshing}
+        disabled={!data && !error}
+        onClick={refresh}
+        data-testid="applications-refresh"
+      >
+        {refreshing ? <Spinner size={16} /> : <RefreshCw className="h-4 w-4" aria-hidden="true" />}
+        {t('applications.refresh')}
+      </Button>
+    </div>
+  )
+
+  if (error && !data) {
+    return (
+      <>
+        {header}
+        <Banner variant="error">{t('common.genericError')}</Banner>
+      </>
+    )
+  }
   if (!data) {
     return (
-      <div className="flex justify-center pt-10">
-        <Spinner size={28} />
-      </div>
+      <>
+        {header}
+        <div className="flex justify-center pt-10">
+          <Spinner size={28} />
+        </div>
+      </>
     )
   }
 
@@ -196,8 +249,13 @@ function ExecutiveView() {
   const current = FILTERS.find((item) => item.key === filter)
   const visible = applications.filter((application) => current.statuses.includes(application.status))
 
+  const time = updatedAt
+    ? updatedAt.toLocaleTimeString(lang === 'en' ? 'en-GB' : 'it-IT', { hour: '2-digit', minute: '2-digit' })
+    : ''
   return (
     <>
+      {header}
+      {error ? <Banner variant="error">{t('common.genericError')}</Banner> : null}
       <Link
         to="/applications/answers"
         className="flex items-center gap-3 rounded-card border border-border bg-card p-4 text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/30"
@@ -227,6 +285,10 @@ function ExecutiveView() {
           </FilterPill>
         ))}
       </div>
+      <p className="-mt-2 text-xs text-muted-foreground" data-testid="applications-updated">
+        {t('applications.updatedAt').replace('{time}', time)}
+        {working ? t('applications.updatedAuto') : ''}
+      </p>
 
       {visible.length ? (
         <div className="flex flex-col gap-2.5" data-testid="applications-list">
@@ -250,8 +312,14 @@ export default function ApplicationsPage() {
   const { user } = useAuth()
   return (
     <div className="mx-auto flex max-w-[640px] flex-col gap-4 px-4 pt-6 pb-8 lg:pt-7">
-      <h1 className="text-[28px] font-bold leading-tight tracking-[-0.01em] text-foreground">{t('applications.navLink')}</h1>
-      {hasApplications(user) ? <ExecutiveView /> : <LockedView />}
+      {hasApplications(user) ? (
+        <ExecutiveView />
+      ) : (
+        <>
+          <h1 className="text-[28px] font-bold leading-tight tracking-[-0.01em] text-foreground">{t('applications.navLink')}</h1>
+          <LockedView />
+        </>
+      )}
     </div>
   )
 }

@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: App-apply\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-08 12:07+0100\n"
+"POT-Creation-Date: 2026-12-08 17:14+0100\n"
 "PO-Revision-Date: 2026-11-14 17:00+0100\n"
 "Last-Translator: App-apply\n"
 "Language-Team: English\n"
@@ -418,6 +418,14 @@ msgstr "the form asks for a robot check"
 #: apps/applications/tasks.py
 msgid "il sito non permette l'accesso al nostro assistente"
 msgstr "the site does not let our assistant in"
+
+#: apps/applications/tasks.py
+msgid "non riusciamo a leggere l'annuncio sul sito dell'azienda"
+msgstr "we cannot read the job on the company's website"
+
+#: apps/applications/tasks.py
+msgid "il certificato di sicurezza del sito non è verificabile"
+msgstr "the security certificate of the website cannot be verified"
 
 #: apps/applications/views.py
 msgid "L'invio è in corso: aspetta qualche minuto."

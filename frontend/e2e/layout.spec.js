@@ -411,7 +411,7 @@ test('impaginazione: link al modulo dell’azienda', async ({ page, request }, t
     await page.goto('/applications')
     await expect(page.getByTestId('automatic-badge').first()).toBeVisible({ timeout: 20000 })
     // Il motivo resta leggibile anche con il nome dell'azienda lunghissimo.
-    for (const hint of [/Easy Apply/, /modulo non trovato|form not found/, /chiede un account|asks for an account|account/]) {
+    for (const hint of [/Easy Apply/, /annuncio non trovato|job not found/, /chiede un account|asks for an account|account/]) {
       const text = page.getByTestId('application-card-hint').filter({ hasText: hint }).first().locator(':scope > span').last()
       expect(await text.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1)).toBe(true)
     }
@@ -434,6 +434,63 @@ test('impaginazione: link al modulo dell’azienda', async ({ page, request }, t
     await expect(page.getByTestId('open-company-form')).toBeVisible({ timeout: 20000 })
     await expect(page.getByTestId('application-manual-reason')).toBeVisible()
     await check(page, testInfo, `${prefix}manual-direct-link`, all)
+  }
+  await eachWidth(page, testInfo, (all) => visit(all, ''))
+  setAccountLanguage(jobId, 'en')
+  await page.evaluate(() => {
+    window.localStorage.setItem('appapply.textSize', 'large')
+    window.localStorage.setItem('app_apply_lang', 'en')
+  })
+  const all = []
+  for (const width of testInfo.project.name === 'chromium' ? [360] : [null]) {
+    if (width) await page.setViewportSize({ width, height: 800 })
+    await visit(all, 'large-en-')
+  }
+  expect(await page.evaluate(() => document.documentElement.lang)).toBe('en')
+  expect(all, all.join('\n')).toEqual([])
+})
+
+// Sprint 93: pulsante Aggiorna con la riga "Aggiornata alle … · si aggiorna
+// da sola", "Serve il link" con il sito dell'azienda (host lunghissimo) e
+// "Da fare a mano" con il link all'annuncio di un sito che blocca; in
+// italiano e in inglese, anche con il testo Grande.
+const FIXES_DATA = `
+from apps.applications.models import ApplicationAnswers, JobApplication
+from apps.jobs.models import Job
+job = Job.objects.get(pk=__JOB__)
+u = job.user
+u.plan = "executive"; u.save()
+ApplicationAnswers.objects.get_or_create(user=u, defaults=dict(work_authorizations=[{"country": "Italia", "status": "yes"}], visa_sponsorship="no",
+  expected_salary="Tra 55.000 e 65.000 euro lordi annui", notice_period="Tre mesi", relocation="maybe"))
+company = "Società Internazionale di Consulenza Strategica e Trasformazione Digitale S.p.A."
+host = "carriere-e-opportunita-di-lavoro.societa-internazionale-consulenza.example"
+jobs = {j.external_id: j for j in Job.objects.filter(user=u, external_id__in=["e2e-1", "e2e-2"])}
+Job.objects.filter(pk__in=[job.pk] + [j.pk for j in jobs.values()]).update(company=company, apply_type="external")
+JobApplication.objects.create(user=u, job=job, status="needs_link", link_state="done", careers_url="https://" + host + "/offerte-di-lavoro/tutte-le-posizioni-aperte")
+blocked = JobApplication.objects.create(user=u, job=jobs["e2e-1"], status="manual_required", reason="site_blocked", link_state="done", link_kind="posting",
+  form_url="https://" + host + "/offerte/responsabile-senior-sviluppo-commerciale", form_host=host)
+JobApplication.objects.create(user=u, job=jobs["e2e-2"], status="to_complete", link_state="searching")
+print("IDS", blocked.job_id)
+`
+
+test('impaginazione: correzioni delle candidature (Aggiorna, sito dell’azienda)', async ({ page, request }, testInfo) => {
+  const jobId = await longDataUser(page, request)
+  const [blockedId] = python(['shell'], FIXES_DATA.replace('__JOB__', jobId)).match(/IDS (\d+)/).slice(1)
+  const visit = async (all, prefix) => {
+    await page.goto('/applications')
+    await expect(page.getByTestId('applications-updated')).toBeVisible({ timeout: 20000 })
+    await check(page, testInfo, `${prefix}list-refresh`, all)
+    const refresh = page.getByTestId('applications-refresh')
+    // Altezza CSS (44 px): su iPhone la dimensione "Come il telefono" applica
+    // uno zoom al documento (nel WebKit emulato 16/17), che riduce il riquadro.
+    const height = await refresh.evaluate((el) => parseFloat(getComputedStyle(el).height))
+    expect(height).toBeGreaterThanOrEqual(43.5)
+    await page.goto(`/applications/${jobId}`)
+    await expect(page.getByTestId('careers-site')).toBeVisible({ timeout: 20000 })
+    await check(page, testInfo, `${prefix}needs-link-site`, all)
+    await page.goto(`/applications/${blockedId}`)
+    await expect(page.getByTestId('open-company-form')).toBeVisible({ timeout: 20000 })
+    await check(page, testInfo, `${prefix}manual-blocked-posting`, all)
   }
   await eachWidth(page, testInfo, (all) => visit(all, ''))
   setAccountLanguage(jobId, 'en')

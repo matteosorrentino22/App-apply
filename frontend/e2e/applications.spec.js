@@ -260,7 +260,7 @@ test('Executive: link al modulo dell’azienda (stati finti)', async ({ page, re
   const card = (title) => page.getByTestId('application-card').filter({ hasText: title })
   await expect(card('Backend Developer')).toContainText('cerchiamo il modulo')
   await expect(card('Project Manager')).toContainText('Serve il link')
-  await expect(card('Project Manager')).toContainText('modulo non trovato')
+  await expect(card('Project Manager')).toContainText('annuncio non trovato sul sito')
   await expect(card('Head of Operations')).toContainText('il portale chiede un account')
   await expect(card('Data Analyst').getByTestId('automatic-badge')).toHaveText('Automatica')
   await expect(card('Head of Operations').getByTestId('automatic-badge')).toHaveCount(0)
@@ -293,4 +293,51 @@ test('Executive: link al modulo dell’azienda (stati finti)', async ({ page, re
   await page.getByRole('button', { name: 'La faccio a mano' }).click()
   await expect(page.getByTestId('application-status')).toHaveText('Da fare a mano')
   await expect(page.getByTestId('application-manual-reason')).toContainText('hai scelto di farla a mano')
+})
+
+test('Executive: Aggiorna, Serve il link con il sito e annuncio bloccato (stati finti, Sprint 93)', async ({ page, request, baseURL }) => {
+  test.setTimeout(120000)
+  const email = await loginSeeded(page, request, baseURL, 'executive')
+  python(['set_e2e_application', email, 'Backend Developer', '--status=link_searching'])
+  python(['set_e2e_application', email, 'Project Manager', '--status=needs_link_site'])
+  python(['set_e2e_application', email, 'Head of Operations', '--status=manual_blocked_posting'])
+
+  // Pulsante Aggiorna (44 px) e riga "Aggiornata alle HH:MM" con la nota
+  // dell'aggiornamento automatico mentre una ricerca è in corso.
+  await page.goto('/applications')
+  const refresh = page.getByTestId('applications-refresh')
+  await expect(refresh).toHaveAccessibleName('Aggiorna le candidature')
+  expect(await refresh.evaluate((el) => parseFloat(getComputedStyle(el).height))).toBeGreaterThanOrEqual(43.5)
+  const updated = page.getByTestId('applications-updated')
+  await expect(updated).toHaveText(/^Aggiornata alle \d{2}:\d{2} · si aggiorna da sola mentre cerchiamo i moduli$/)
+  const reload = page.waitForResponse((response) => response.url().includes('/api/applications/') && response.request().method() === 'GET')
+  await refresh.click()
+  await reload
+  await expect(page.getByTestId('applications-list')).toBeVisible()
+  const card = (title) => page.getByTestId('application-card').filter({ hasText: title })
+  await expect(card('Head of Operations')).toContainText('il sito blocca l’assistente')
+  await expect(card('Head of Operations').getByTestId('automatic-badge')).toHaveCount(0)
+
+  // Senza nulla in corso la nota sparisce.
+  python(['set_e2e_application', email, 'Backend Developer', '--status=needs_link'])
+  await refresh.click()
+  await expect(updated).toHaveText(/^Aggiornata alle \d{2}:\d{2}$/)
+
+  // Serve il link con il sito dell'azienda (`candidatura-serve-link-sito`).
+  await card('Project Manager').getByRole('link', { name: 'Project Manager' }).click()
+  const needsLink = page.getByTestId('application-needs-link')
+  await expect(needsLink).toContainText('Non abbiamo trovato l’annuncio sul sito dell’azienda.')
+  await expect(page.getByTestId('careers-site')).toContainText('Offerte di lavoro')
+  await expect(page.getByTestId('careers-site-host')).toHaveText('careers.example-company.example')
+  await expect(page.getByTestId('open-careers-site')).toHaveAttribute('href', 'https://careers.example-company.example/jobs')
+  await expect(page.getByTestId('careers-site')).toContainText('oppure apri l’annuncio su LinkedIn')
+  await expect(needsLink).toContainText('Link dell’annuncio o del modulo')
+  await expect(needsLink).toContainText('Va bene sia la pagina dell’annuncio sia quella del modulo')
+
+  // Sito che blocca dopo aver trovato l'annuncio: link all'annuncio.
+  await page.goto('/applications')
+  await card('Head of Operations').getByRole('link', { name: 'Head of Operations' }).click()
+  await expect(page.getByTestId('application-manual-reason')).toContainText('non permette l’accesso al nostro assistente')
+  await expect(page.getByTestId('application-manual-reason')).toContainText('Abbiamo trovato l’annuncio')
+  await expect(page.getByTestId('open-company-form')).toHaveText('Apri l’annuncio sul sito dell’azienda')
 })

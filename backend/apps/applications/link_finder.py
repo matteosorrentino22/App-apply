@@ -14,8 +14,11 @@
 #
 # Mai: aggirare blocchi anti-bot (nessun plugin stealth, captcha risolti,
 # proxy o user-agent finti: il browser è quello dello Sprint 91), fare
-# login, creare account o compilare moduli. Una verifica visibile, un 403 o
-# un 429 fermano la ricerca su quel sito.
+# login, creare account o compilare moduli. Sprint 93 (A36): "bloccato" solo
+# per i blocchi veri (pagina di verifica o 429 che resta dopo l'attesa di
+# Retry-After e due nuovi tentativi); timeout, errori di rete e di
+# certificato non sono blocchi. Se l'annuncio non è raggiunto → "Serve il
+# link"; se è trovato ma il sito blocca → a mano con il link all'annuncio.
 #
 # Nessuna query al database qui dentro (vedi browser.py): chi chiama passa
 # i dati del job e della cache e salva il risultato dopo.
@@ -25,6 +28,7 @@ import time
 import unicodedata
 from dataclasses import dataclass, field
 from decimal import Decimal
+from email.utils import parsedate_to_datetime
 from difflib import SequenceMatcher
 from pathlib import Path
 from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit, urlunsplit
@@ -41,6 +45,7 @@ logger = logging.getLogger(__name__)
 NAVIGATE_JS = Path(__file__).with_name("navigate.js").read_text()
 APIFY_API = "https://api.apify.com/v2"
 APIFY_RUN_WAIT_SECONDS = 150
+APIFY_COST_RECHECK_SECONDS = 4
 PAGE_TIMEOUT_MS = 20_000
 HTTP_TIMEOUT = 15
 MAX_APPLY_HOPS = 4
@@ -61,10 +66,35 @@ COUNTRIES = {
     "netherlands": "nl", "spain": "es", "united kingdom": "gb", "ireland": "ie", "belgium": "be", "luxembourg": "lu",
 }
 CAREERS_WORDS = {"de": "Karriere Jobs", "fr": "carrières emplois", "it": "lavora con noi", "en": "careers jobs"}
-CHALLENGE_RE = re.compile(
-    r"verify you are human|nur einen moment|just a moment|checking your browser|bestätigen sie, dass sie ein mensch|"
-    r"access denied|attention required|are you a robot|unusual traffic|request unsuccessful|pardon our interruption|"
-    r"zugriff verweigert|accès refusé|accesso negato",
+# Sprint 93: pagine di verifica riconosciute dal titolo, dagli elementi
+# tipici (Cloudflare, PerimeterX, DataDome) o da un testo breve; "accesso
+# negato" solo con un 403/429 e una pagina quasi vuota.
+CHALLENGE_TITLE_RE = re.compile(
+    r"just a moment|attention required|verify you are human|checking your browser|pardon our interruption|"
+    r"nur einen moment|einen moment bitte|un instant|security check|ddos-guard|are you a robot|bot verification",
+    re.I,
+)
+CHALLENGE_TEXT_RE = re.compile(
+    r"verify you are human|checking (if the site connection is secure|your browser)|bestätigen sie, dass sie ein mensch|"
+    r"are you a robot|unusual traffic|enable javascript and cookies to continue|vérifiez que vous êtes humain",
+    re.I,
+)
+DENIED_RE = re.compile(r"access denied|zugriff verweigert|accès refusé|accesso negato|request unsuccessful|forbidden", re.I)
+CHALLENGE_MARKERS_JS = """() => Boolean(document.querySelector(
+  '#challenge-form, #challenge-running, #cf-challenge-running, [id^="cf-chl"], iframe[src*="challenges.cloudflare.com"], '
+  + '#px-captcha, iframe[src*="captcha-delivery.com"]'))"""
+SHORT_PAGE = 800
+# Attesa sui 429 e sulle pagine di verifica: Retry-After entro questi limiti.
+RETRY_MIN_SECONDS = 10
+RETRY_MAX_SECONDS = 30
+LOGIN_TEXT_RE = re.compile(
+    r"^\s*(connexion|log ?in|sign ?in|anmelden|einloggen|accedi|mein konto|my account|mon compte|il mio account|sso|"
+    r"(candidate|employee|mitarbeiter|bewerber|candidat|employé|employe) ?(login|log ?in|connexion)|connexion (candidat|employ\w*))\b",
+    re.I,
+)
+GUEST_RE = re.compile(
+    r"(apply|continue|proceed|bewerben|postuler|candidat\w*) (as (a )?guest|without (an )?account)|als gast|ohne (konto|registrierung|anmeldung)|"
+    r"en tant qu.invit|sans (créer de )?compte|come ospite|senza (creare un )?account|guest (application|apply)",
     re.I,
 )
 COOKIE_RE = (
@@ -145,8 +175,12 @@ LANG_SEGMENTS = {"de", "en", "fr", "it", "es", "pt", "ja", "no", "nl", "pl", "zh
 
 
 def force_lang(url, lang):
-    """Forza la lingua dell'annuncio nei segmenti di lingua del percorso
-    (`/es/`, `/ja_JP/`) e nei parametri `lang`, `locale`, `hl`."""
+    """Forza la lingua dell'annuncio nei segmenti di lingua con la regione
+    (`/de-de/`, `/ja_JP/`, tipici degli ATS, dove il resto del percorso non
+    cambia) e nei parametri `lang`, `locale`, `hl`. Sprint 93: i segmenti
+    semplici (`/en/`) non si toccano più, perché sui siti delle aziende il
+    percorso è spesso tradotto (`/en/talent/…` → `/fr/talents/…`): le
+    versioni linguistiche si leggono dalla pagina (`language_versions`)."""
     try:
         parts = urlsplit(url)
     except ValueError:
@@ -161,11 +195,25 @@ def force_lang(url, lang):
                 region = "CH"
             segments[index] = f"{lang}{match.group(2)}{region if upper else region.lower()}"
             break
-        if segment in LANG_SEGMENTS and segment != lang:
-            segments[index] = lang
-            break
     query = [(k, lang if k.lower() in ("lang", "language", "locale", "hl") else v) for k, v in parse_qsl(parts.query, keep_blank_values=True)]
     return urlunsplit((parts.scheme, parts.netloc, "/".join(segments), urlencode(query), parts.fragment))
+
+
+def language_versions(snap, lang, current_url=""):
+    """Versioni linguistiche dichiarate dalla pagina (link `hreflang` e
+    selettore di lingua, navigate.js): [(lingua, indirizzo)], prima la lingua
+    dell'annuncio, poi le altre del sito (de, fr, it, en)."""
+    found = {}
+    for item in snap.get("alternates") or []:
+        code = (item.get("lang") or "").lower().replace("_", "-").split("-")[0]
+        href = item.get("href") or ""
+        if code in ("de", "fr", "it", "en") and href.startswith(("http://", "https://")) and code not in found:
+            found[code] = href
+    page_lang = (snap.get("lang") or "").lower().split("-")[0]
+    if page_lang in ("de", "fr", "it", "en") and current_url:
+        found.setdefault(page_lang, current_url)
+    order = [lang] + [code for code in ("de", "fr", "it", "en") if code != lang]
+    return [(code, found[code]) for code in order if code in found]
 
 
 def is_aggregator(url):
@@ -215,6 +263,10 @@ class LinkResult:
     ai_cost: Decimal = Decimal("0")
     note: str = ""
     site: CareerSite = field(default_factory=CareerSite)
+    # Sprint 93: "form" (url = modulo) o "posting" (url = annuncio, modulo
+    # non visto); certificato del sito (tls.py) se c'è stato un problema.
+    link_kind: str = ""
+    certificate: str = ""
 
 
 class OutOfTime(Exception):
@@ -255,6 +307,16 @@ def google_search(queries, country=""):
             {"title": (r.get("title") or "")[:200], "url": (r.get("url") or "")[:1000], "description": (r.get("description") or "")[:200]}
             for r in item.get("organicResults") or []
         )
+    # Sprint 93: il costo della run si assesta qualche secondo dopo la fine
+    # (eventi addebitati in ritardo): si rilegge una volta e si tiene il
+    # valore più alto.
+    if APIFY_COST_RECHECK_SECONDS:
+        time.sleep(APIFY_COST_RECHECK_SECONDS)
+        try:
+            again = _apify("GET", f"/actor-runs/{run['id']}", timeout=30)["data"]
+            cost = max(cost, Decimal(str(round(again.get("usageTotalUsd") or 0, 5))))
+        except Exception:
+            pass
     return results, cost
 
 
@@ -377,8 +439,11 @@ class LinkFinder:
         self.session = None
         self.started = 0.0
         self.deadline = 0.0
-        self.blocked_url = ""
         self.verified = set()
+        # Sprint 93: annuncio trovato ma non verificabile (pagina bloccata o
+        # vuota) e se un blocco vero è stato visto lì.
+        self.unverified = None
+        self.notes = []
 
     # -- ingresso -----------------------------------------------------------
     def find(self, user_url=""):
@@ -387,19 +452,44 @@ class LinkFinder:
         try:
             with self.session_factory("about:blank", any_public_host=True) as session:
                 self.session = session
-                if user_url:
-                    self._check_user_link(user_url)
-                else:
-                    self._search()
+                try:
+                    if user_url:
+                        self._check_user_link(user_url)
+                    else:
+                        self._search()
+                finally:
+                    self._collect_tls(session)
         except OutOfTime:
-            self.result.note = (self.result.note + " · tempo massimo").strip(" ·")
+            self._note("tempo massimo")
         except Exception as exc:
             logger.exception("Ricerca del link: errore")
             self.result.outcome = "error"
-            self.result.note = f"{type(exc).__name__}: {str(exc)[:200]}"
-        if self.result.outcome == "not_found" and self.blocked_url:
-            self.result.outcome, self.result.url = "blocked", self.blocked_url
+            self._note(f"{type(exc).__name__}: {str(exc)[:200]}")
+        if self.result.outcome == "not_found" and self.unverified:
+            # Annuncio trovato (titolo e azienda dall'indirizzo o da Google)
+            # ma non verificabile: a mano col link all'annuncio, mai un invio
+            # automatico.
+            self.result.outcome = "blocked" if self.unverified["blocked"] else "unreadable"
+            self.result.url, self.result.link_kind = self.unverified["url"], "posting"
+            self.result.strategy = self.result.strategy or self.unverified["strategy"]
+            self._note("annuncio non verificato: " + self.unverified["why"])
+        self.result.note = " · ".join(self.notes)[:1000]
         return self.result
+
+    def _note(self, text):
+        text = (text or "").strip()
+        if text and text not in self.notes:
+            self.notes.append(text[:240])
+
+    def _collect_tls(self, session):
+        events = getattr(session, "tls_events", None) or []
+        for event in events:
+            self._note("certificato " + event["note"])
+        modes = {event["mode"] for event in events}
+        for mode in ("unverified", "chain_completed", "refused"):
+            if mode in modes:
+                self.result.certificate = mode
+                break
 
     def seconds(self):
         return int(time.monotonic() - self.started)
@@ -440,42 +530,88 @@ class LinkFinder:
         return results
 
     def _open(self, url, force=True):
-        """Apre una pagina con le pause e il tempo che resta; "" se va bene,
-        altrimenti il motivo del blocco o dell'errore."""
-        self._check_time()
-        time.sleep(settings.LINK_PAGE_PAUSE_SECONDS)
-        timeout = min(PAGE_TIMEOUT_MS, self._remaining_ms())
-        if timeout <= 1000:
-            raise OutOfTime()
-        self.result.steps += 1
+        """Apre una pagina con le pause e il tempo che resta. "" se va bene,
+        "blocked: …" per un blocco vero (pagina di verifica o 429 che resta
+        dopo l'attesa e i nuovi tentativi), "unreachable: …" per timeout,
+        errori di rete o di certificato (non sono blocchi)."""
         target = force_lang(url, self.job.language) if force else url
-        try:
-            self.session.goto(target, timeout_ms=timeout, settle_ms=min(4000, max(500, timeout // 4)))
-        except FormBlocked as exc:
+        host = (urlsplit(target).hostname or "")[:80]
+        for attempt in range(3):
             self._check_time()
-            return f"non raggiungibile: {str(exc)[:80]}"
-        return self._blocked_state()
+            time.sleep(settings.LINK_PAGE_PAUSE_SECONDS)
+            timeout = min(PAGE_TIMEOUT_MS, self._remaining_ms())
+            if timeout <= 1000:
+                raise OutOfTime()
+            self.result.steps += 1
+            try:
+                self.session.goto(target, timeout_ms=timeout, settle_ms=min(4000, max(500, timeout // 4)))
+            except FormBlocked as exc:
+                self._check_time()
+                reason = f"unreachable: {host}: {' '.join(str(exc).split())[:100]}"
+                self._note(reason)
+                return reason
+            reason = self._block_reason()
+            if not reason:
+                return ""
+            # 429: Retry-After e al massimo 2 nuovi tentativi; pagina di
+            # verifica: un nuovo tentativo. Mai tentativi di aggirarla.
+            if attempt >= (2 if self.session.document_status == 429 else 1) or not self._wait_retry():
+                break
+        reason = f"blocked: {host}: {reason}"
+        self._note(reason)
+        return reason
 
-    def _blocked_state(self):
+    def _wait_retry(self, headers=None):
+        """Attesa prima di un nuovo tentativo (Retry-After, 10–30 s) se resta
+        abbastanza tempo; False altrimenti."""
+        headers = headers if headers is not None else (getattr(self.session, "document_headers", None) or {})
+        value = str(headers.get("retry-after") or headers.get("Retry-After") or "").strip()
+        try:
+            seconds = float(value)
+        except ValueError:
+            seconds = 0
+            if value:
+                try:
+                    seconds = parsedate_to_datetime(value).timestamp() - time.time()
+                except (TypeError, ValueError):
+                    seconds = 0
+        seconds = min(max(seconds, RETRY_MIN_SECONDS), RETRY_MAX_SECONDS)
+        if self._remaining_ms() / 1000 < seconds + 5:
+            return False
+        time.sleep(seconds)
+        return True
+
+    def _block_reason(self):
+        """Blocco vero della pagina attuale: pagina di verifica (titolo,
+        elementi tipici, testo breve) o 429; "accesso negato" solo con un
+        403/429 e una pagina quasi vuota. "" se non è un blocco."""
         status = self.session.document_status
-        if status in (403, 429):
-            return f"HTTP {status}"
         page = self.session.page
         try:
-            text = page.inner_text("body", timeout=3000)[:600]
-            title = page.title()
+            text = page.inner_text("body", timeout=3000)[:3000]
+            title = page.title() or ""
+            marker = bool(page.evaluate(CHALLENGE_MARKERS_JS))
         except Exception:
-            text, title = "", ""
-        if CHALLENGE_RE.search(text) or CHALLENGE_RE.search(title or ""):
-            return "pagina di verifica"
+            text, title, marker = "", "", False
+        short = len(" ".join(text.split())) < SHORT_PAGE
+        if marker or CHALLENGE_TITLE_RE.search(title) or (short and CHALLENGE_TEXT_RE.search(text)):
+            return f"pagina di verifica (HTTP {status})" if status else "pagina di verifica"
+        if status == 429:
+            return "HTTP 429"
+        if status in (403, 429) and short and DENIED_RE.search(f"{title} {text}"):
+            return f"HTTP {status}: accesso negato"
         return ""
+
+    def _blocked_state(self):
+        reason = self._block_reason()
+        return f"blocked: {reason}" if reason else ""
 
     def _snapshot(self):
         try:
             return self.session.page.evaluate(NAVIGATE_JS)
         except Exception:
             return {"url": self.session.page.url, "title": "", "text": "", "items": [], "fields": 0, "files": 0,
-                    "password": False, "captcha": False, "iframes": [], "lang": ""}
+                    "password": False, "captcha": False, "iframes": [], "lang": "", "alternates": []}
 
     def _close_cookies(self):
         try:
@@ -529,59 +665,76 @@ class LinkFinder:
         if found is not None:
             self._to_form(found["url"])
 
-    def _find_careers_site(self):
-        """b. Google: nome azienda + careers/karriere/jobs, poi "<azienda> jobs"."""
-        site = self.result.site
+    def _careers_queries(self):
+        """Query del sito carriere: prima nella lingua dell'annuncio; di
+        riserva, per la Svizzera, anche nelle altre lingue nazionali (de, fr,
+        it) e "<azienda> jobs"."""
         core = company_core(self.job.company)
-        queries = [f"{core} {CAREERS_WORDS['en'] if self.job.language == 'en' else CAREERS_WORDS[self.job.language] + ' careers'}",
-                   f"{core} jobs"]
-        for query in queries:
-            results = self._google([query]).get(query, [])
-            candidates = [r for r in results if not is_aggregator(r["url"]) and request_allowed(r["url"])][:8]
-            if not candidates:
-                continue
-            listing = "\n".join(f"{i}. {r['url'][:150]} | {r['title'][:90]}" for i, r in enumerate(candidates))
-            answer = self._ask(
-                "Scegli tra i risultati la pagina ufficiale delle offerte di lavoro (sito carriere o sistema di selezione/ATS) "
-                f"del datore di lavoro. Se è un'agenzia di selezione, il sito dell'agenzia. Se nessuno è ufficiale: index null.\n"
-                f"Datore di lavoro: {self.job.company[:150]} (annuncio a {self.job.location[:100]})\n"
-                f"<page_content>\n{listing}\n</page_content>",
-                PICK_SCHEMA, 400,
-            )
-            index = answer.get("index")
-            if isinstance(index, int) and 0 <= index < len(candidates) and answer.get("confidence") in ("alta", "media"):
-                url = candidates[index]["url"]
-                site.careers_url, site.origin, site.changed = url, "google", True
-                name = ats_name((urlsplit(url).hostname or "").lower())
-                if name:
-                    site.ats, site.ats_url = name, url
-                return
+        lang = self.job.language
+        first = f"{core} {CAREERS_WORDS['en'] if lang == 'en' else CAREERS_WORDS[lang] + ' careers'}"
+        fallback = []
+        if country_code(self.job.location) == "ch":
+            fallback += [f"{core} {CAREERS_WORDS[code]}" for code in ("de", "fr", "it") if code != lang]
+        fallback.append(f"{core} jobs")
+        return [first], fallback
+
+    def _find_careers_site(self):
+        """b. Google: nome azienda + careers/karriere/jobs, poi le query di
+        riserva in un'unica ricerca. Mai una pagina di login o un aggregatore."""
+        site = self.result.site
+        for batch in self._careers_queries():
+            results = self._google(batch)
+            for query in batch:
+                candidates = [r for r in results.get(query, []) if not is_aggregator(r["url"]) and request_allowed(r["url"])
+                              and not LOGIN_PATH_RE.search(urlsplit(r["url"]).path or "")][:8]
+                if not candidates:
+                    continue
+                listing = "\n".join(f"{i}. {r['url'][:150]} | {r['title'][:90]}" for i, r in enumerate(candidates))
+                answer = self._ask(
+                    "Scegli tra i risultati la pagina ufficiale delle offerte di lavoro (sito carriere o sistema di selezione/ATS) "
+                    f"del datore di lavoro. Se è un'agenzia di selezione, il sito dell'agenzia. Se nessuno è ufficiale: index null.\n"
+                    f"Datore di lavoro: {self.job.company[:150]} (annuncio a {self.job.location[:100]})\n"
+                    f"<page_content>\n{listing}\n</page_content>",
+                    PICK_SCHEMA, 400,
+                )
+                index = answer.get("index")
+                if isinstance(index, int) and 0 <= index < len(candidates) and answer.get("confidence") in ("alta", "media"):
+                    url = candidates[index]["url"]
+                    site.careers_url, site.origin, site.changed = url, "google", True
+                    name = ats_name((urlsplit(url).hostname or "").lower())
+                    if name:
+                        site.ats, site.ats_url = name, url
+                    return
+
+    @staticmethod
+    def _is_login(item):
+        href = item.get("href") or ""
+        return bool(LOGIN_TEXT_RE.search(item.get("text") or "") or (href and LOGIN_PATH_RE.search(urlsplit(href).path or "")))
 
     def _discover_ats(self):
         """c. Dal sito carriere al dominio dell'ATS: link o iframe verso un ATS
-        noto, oppure il link "Offerte / Jobs / Stellen"."""
+        noto, oppure il link "Offerte / Jobs / Stellen". Sprint 93: mai un
+        link di login ("Connexion candidat", /login, /signin) come portale."""
         site = self.result.site
         host = (urlsplit(site.careers_url).hostname or "").lower()
         if ats_name(host):
             site.ats, site.ats_url, site.changed = ats_name(host), site.careers_url, True
             return
-        blocked = self._open(site.careers_url)
-        if blocked:
-            self.blocked_url = self.blocked_url or site.careers_url
+        if self._open(site.careers_url):
             return
         self._close_cookies()
         for _round in range(2):
             snap = self._snapshot()
             for src in snap["iframes"]:
-                if ats_name((urlsplit(src).hostname or "").lower()):
+                if ats_name((urlsplit(src).hostname or "").lower()) and not LOGIN_PATH_RE.search(urlsplit(src).path or ""):
                     site.ats, site.ats_url, site.changed = ats_name(urlsplit(src).hostname.lower()), src[:1000], True
                     return
             for item in snap["items"]:
                 item_host = (urlsplit(item.get("href") or "").hostname or "").lower()
-                if item_host and ats_name(item_host):
+                if item_host and ats_name(item_host) and not self._is_login(item):
                     site.ats, site.ats_url, site.changed = ats_name(item_host), item["href"][:1000], True
                     return
-            link = next((item for item in snap["items"] if JOBS_LINK_RE.match(item["text"] or "")), None)
+            link = next((item for item in snap["items"] if JOBS_LINK_RE.match(item["text"] or "") and not self._is_login(item)), None)
             if link is None or _round:
                 return
             if self._click(link):
@@ -589,6 +742,8 @@ class LinkFinder:
             self._close_cookies()
             current = self.session.page.url
             name = ats_name((urlsplit(current).hostname or "").lower())
+            if LOGIN_PATH_RE.search(urlsplit(current).path or ""):
+                return
             if name:
                 site.ats, site.ats_url, site.changed = name, current[:1000], True
                 return
@@ -606,8 +761,11 @@ class LinkFinder:
         url = site.ats_url or site.careers_url
         try:
             postings = self._ats_api(site.ats, url)
+        except OutOfTime:
+            raise
         except Exception as exc:
-            logger.info("Ricerca del link: API dell'ATS non disponibile (%s)", type(exc).__name__)
+            self._note(f"API {site.ats or 'ATS'} non disponibile ({type(exc).__name__}"
+                       + (f" {exc.response.status_code}" if getattr(exc, "response", None) is not None else "") + ")")
             postings = None
         if postings is not None:
             city = norm(self.job.location.split(",")[0])
@@ -616,13 +774,27 @@ class LinkFinder:
                 key=lambda p: -(title_similarity(self.job.title, p["title"]) + (0.1 if city and city in norm(p.get("city", "")) else 0)),
             )
             for posting in [p for p in ranked if title_similarity(self.job.title, p["title"]) >= 0.55][:MAX_CANDIDATES]:
-                found = self._check_candidate(posting["url"], "ats")
+                found = self._check_candidate(posting["url"], "ats", hint=posting["title"])
                 if found:
                     return found
             return None
         if not url:
             return None
         return self._search_page(url)
+
+    def _http(self, url, data=None):
+        """API pubbliche degli ATS: sui 429 Retry-After (10–30 s) e al
+        massimo 2 nuovi tentativi, dentro il tempo della ricerca."""
+        for attempt in range(3):
+            try:
+                return http_json(url, data)
+            except requests.HTTPError as exc:
+                response = exc.response
+                if response is None or response.status_code != 429 or attempt == 2:
+                    raise
+                if not self._wait_retry(response.headers):
+                    raise
+        raise RuntimeError("non raggiungibile")
 
     def _ats_api(self, ats, url):
         parts = urlsplit(url or "")
@@ -634,17 +806,19 @@ class LinkFinder:
             if not match:
                 return None
             company = match.group(1)
-            data = http_json(f"https://api.smartrecruiters.com/v1/companies/{quote(company)}/postings?q={quote(title)}&limit=20").json()
+            data = self._http(f"https://api.smartrecruiters.com/v1/companies/{quote(company)}/postings?q={quote(title)}&limit=20").json()
             for p in data.get("content", []):
                 postings.append({"title": p.get("name", ""), "city": (p.get("location") or {}).get("city", ""),
                                  "url": f"https://jobs.smartrecruiters.com/{company}/{p.get('id')}"})
         elif ats == "Workday":
-            match = re.match(r"/(?:[a-z]{2}-[A-Z]{2}/)?([^/?#]+)", parts.path or "")
-            if not match or not host:
+            # Sprint 93: il portale si legge dopo la lingua in tutte le forme
+            # (/de-de/, /en-US/, /fr_CH/), così la ricerca pubblica parte.
+            match = re.match(r"/(?:[a-z]{2}[-_][a-z]{2}/)?([^/?#]+)", parts.path or "", re.I)
+            if not match or not host or match.group(1).lower() in ("wday", "job"):
                 return None
             tenant, board = host.split(".")[0], match.group(1)
-            data = http_json(f"https://{host}/wday/cxs/{tenant}/{board}/jobs",
-                             {"appliedFacets": {}, "limit": 20, "offset": 0, "searchText": title}).json()
+            data = self._http(f"https://{host}/wday/cxs/{tenant}/{board}/jobs",
+                              {"appliedFacets": {}, "limit": 20, "offset": 0, "searchText": title}).json()
             for p in data.get("jobPostings", []):
                 postings.append({"title": p.get("title", ""), "city": p.get("locationsText", ""),
                                  "url": f"https://{host}/{board}{p.get('externalPath', '')}"})
@@ -652,47 +826,68 @@ class LinkFinder:
             match = re.search(r"(?:for=|greenhouse\.io/)([\w-]+)", url)
             if not match:
                 return None
-            data = http_json(f"https://boards-api.greenhouse.io/v1/boards/{match.group(1)}/jobs").json()
+            data = self._http(f"https://boards-api.greenhouse.io/v1/boards/{match.group(1)}/jobs").json()
             for p in data.get("jobs", []):
                 postings.append({"title": p.get("title", ""), "city": (p.get("location") or {}).get("name", ""), "url": p.get("absolute_url", "")})
         elif ats == "Lever":
             match = re.match(r"/([^/?#]+)", parts.path or "")
             if not match:
                 return None
-            for p in http_json(f"https://api.lever.co/v0/postings/{match.group(1)}?mode=json").json():
+            for p in self._http(f"https://api.lever.co/v0/postings/{match.group(1)}?mode=json").json():
                 postings.append({"title": p.get("text", ""), "city": (p.get("categories") or {}).get("location", ""), "url": p.get("hostedUrl", "")})
         elif ats == "Personio" and host:
-            body = http_json(f"https://{host}/xml?language={self.job.language}").text
+            body = self._http(f"https://{host}/xml?language={self.job.language}").text
             for block in re.findall(r"<position>(.*?)</position>", body, re.S):
                 name, pid = re.search(r"<name>(.*?)</name>", block, re.S), re.search(r"<id>(\d+)</id>", block)
                 office = re.search(r"<office>(.*?)</office>", block, re.S)
                 if name and pid:
                     postings.append({"title": name.group(1), "city": office.group(1) if office else "", "url": f"https://{host}/job/{pid.group(1)}"})
         elif ats == "Recruitee" and host:
-            for p in http_json(f"https://{host}/api/offers/").json().get("offers", []):
+            for p in self._http(f"https://{host}/api/offers/").json().get("offers", []):
                 postings.append({"title": p.get("title", ""), "city": p.get("city", ""), "url": p.get("careers_url", "")})
         else:
             return None
         return [p for p in postings if p["url"] and request_allowed(p["url"])]
 
+    def _versions(self, url):
+        """Pagina aperta (già caricata) e le sue altre versioni linguistiche,
+        prima la lingua dell'annuncio (Sprint 93)."""
+        snap = self._snapshot()
+        versions = language_versions(snap, self.job.language, self.session.page.url)
+        urls = [href for _code, href in versions]
+        current = self.session.page.url
+        if current not in urls:
+            urls.insert(0, current)
+        # La versione nella lingua dell'annuncio va per prima.
+        if versions and versions[0][0] == self.job.language and urls[0] != versions[0][1]:
+            urls.remove(versions[0][1])
+            urls.insert(0, versions[0][1])
+        return urls[:4]
+
     def _search_page(self, url):
         """Lista delle offerte di un ATS senza API: la voce con il titolo più
-        simile; se non c'è, la casella di ricerca della pagina."""
-        blocked = self._open(url)
-        if blocked:
-            self.blocked_url = self.blocked_url or url
+        simile; se non c'è, la casella di ricerca della pagina. Sprint 93:
+        anche nelle altre versioni linguistiche del sito."""
+        if self._open(url):
             return None
         self._close_cookies()
-        found = self._open_best_title("ats")
-        if found or found is False:
-            return found or None
-        snap = self._snapshot()
-        box = next((i for i in snap["items"] if i["tag"] == "input" and (i["type"] == "search" or SEARCH_HINT_RE.search(i["text"] or ""))), None)
-        if box is None:
-            return None
-        if not self._type(box["id"], clean_title(self.job.title)):
-            return None
-        return self._open_best_title("ats") or None
+        for index, version in enumerate(self._versions(url)):
+            if version != self.session.page.url:
+                if self._open(version, force=False):
+                    continue
+                self._close_cookies()
+            found = self._open_best_title("ats")
+            if found:
+                return found
+            if found is False:
+                continue
+            snap = self._snapshot()
+            box = next((i for i in snap["items"] if i["tag"] == "input" and (i["type"] == "search" or SEARCH_HINT_RE.search(i["text"] or ""))), None)
+            if box is not None and self._type(box["id"], clean_title(self.job.title)):
+                found = self._open_best_title("ats")
+                if found:
+                    return found
+        return None
 
     def _type(self, element_id, text):
         self._check_time()
@@ -723,11 +918,11 @@ class LinkFinder:
                 best, score = item, value
         if best is None or score < 0.8:
             return None
-        if best.get("href"):
-            self.verified.add(best["href"])
+        href = best.get("href") or ""
+        if href:
+            return self._check_candidate(href, strategy, hint=best["text"]) or False
         blocked = self._click(best)
         if blocked:
-            self.blocked_url = self.blocked_url or self.session.page.url
             return False
         return self._verify(strategy)
 
@@ -741,21 +936,47 @@ class LinkFinder:
         query = f"site:{host} {company_core(self.job.company)} {clean_title(self.job.title)}"
         results = self._google([query]).get(query, [])
         for row in [r for r in results if title_similarity(self.job.title, r["title"]) >= 0.45 and request_allowed(r["url"])][:2]:
-            found = self._check_candidate(row["url"], "site")
+            found = self._check_candidate(row["url"], "site", hint=f"{row['title']} {row.get('description', '')}")
             if found:
                 return found
         return None
 
-    def _check_candidate(self, url, strategy):
+    def _looks_like_posting(self, url, hint=""):
+        """Annuncio riconoscibile senza leggerne la pagina: titolo (dal
+        risultato o dall'indirizzo) e azienda (indirizzo o risultato)
+        corrispondono. Solo per il link "a mano", mai per un invio."""
+        parts = urlsplit(url)
+        slug = " ".join(re.split(r"[/_\-+.]+", parts.path or ""))
+        title_ok = max(title_similarity(self.job.title, hint), title_similarity(self.job.title, slug)) >= 0.8
+        core = norm(company_core(self.job.company)).replace(" ", "")
+        where = norm(f"{parts.hostname or ''} {parts.path or ''} {hint}").replace(" ", "")
+        return bool(title_ok and core and core in where)
+
+    def _check_candidate(self, url, strategy, hint=""):
         if url in self.verified:
             return None
         self.verified.add(url)
-        blocked = self._open(url)
-        if blocked:
-            self.blocked_url = self.blocked_url or url
+        state = self._open(url)
+        if state:
+            if self._looks_like_posting(url, hint):
+                self._keep_unverified(url, strategy, blocked=state.startswith("blocked"), why=state)
             return None
         self._close_cookies()
-        return self._verify(strategy)
+        found = self._verify(strategy)
+        if found is None and self._looks_like_posting(url, hint) and len(self._page_text()) < 300:
+            # Pagina vuota (dati caricati e bloccati, o sito che non si legge).
+            self._keep_unverified(url, strategy, blocked=bool(self._block_reason()), why="pagina vuota")
+        return found
+
+    def _keep_unverified(self, url, strategy, blocked, why):
+        if self.unverified is None or (blocked and not self.unverified["blocked"]):
+            self.unverified = {"url": url[:2000], "strategy": strategy, "blocked": blocked, "why": why[:120]}
+
+    def _page_text(self):
+        try:
+            return " ".join(self.session.page.inner_text("body", timeout=3000).split())
+        except Exception:
+            return ""
 
     def _verify(self, strategy):
         """h. Stesso annuncio di LinkedIn? Confidenza alta o media: accettato;
@@ -781,7 +1002,9 @@ class LinkFinder:
 
     def _navigate(self, start, attempt):
         """f/g. Navigazione come una persona: al massimo LINK_NAV_MAX_STEPS
-        passi e LINK_NAV_MAX_SECONDS secondi (anche durante il caricamento)."""
+        passi e LINK_NAV_MAX_SECONDS secondi (anche durante il caricamento).
+        Sprint 93: il primo tentativo parte dalla versione nella lingua
+        dell'annuncio, il secondo da un'altra lingua del sito, se c'è."""
         overall = self.deadline
         self.deadline = min(overall, time.monotonic() + settings.LINK_NAV_MAX_SECONDS)
         steps_before = self.result.steps
@@ -789,7 +1012,12 @@ class LinkFinder:
         language = {"de": "tedesco", "fr": "francese", "it": "italiano", "en": "inglese"}[self.job.language]
         try:
             if self._open(start):
-                self.blocked_url = self.blocked_url or start
+                return None
+            versions = self._versions(start)
+            target = versions[min(attempt, len(versions) - 1)] if versions else start
+            if attempt and len(versions) <= attempt:
+                target = start
+            if target != self.session.page.url and self._open(target, force=False):
                 return None
             self._close_cookies()
             while self.result.steps - steps_before < settings.LINK_NAV_MAX_STEPS:
@@ -800,7 +1028,7 @@ class LinkFinder:
                     return found
                 snap = self._snapshot()
                 if snap["captcha"] or self._blocked_state():
-                    self.blocked_url = self.blocked_url or snap["url"]
+                    self._note(f"navigazione {attempt + 1}: verifica o blocco su {urlsplit(snap['url']).hostname or ''}")
                     return None
                 listing = "\n".join(
                     f"[{i['id']}] {i['tag']}{('/' + i['type']) if i['type'] else ''} \"{i['text']}\""
@@ -812,8 +1040,8 @@ class LinkFinder:
                     "Cerchi sul sito carriere di un'azienda la pagina di UN annuncio preciso, navigando come una persona.\n"
                     "Regole: non compilare moduli di candidatura, non fare login, non creare account. Puoi usare la casella di "
                     "ricerca del sito (action type: scrive il testo e preme Invio), i filtri (action select con il testo "
-                    f"dell'opzione), le pagine successive e il cambio lingua in {language}. \"found\" solo se la pagina attuale "
-                    "è l'annuncio cercato (non una lista); \"give_up\" se il sito non ha l'annuncio.\n\n"
+                    f"dell'opzione), le pagine successive e il cambio lingua in {language}. Usa solo gli id elencati. "
+                    "\"found\" solo se la pagina attuale è l'annuncio cercato (non una lista); \"give_up\" se il sito non ha l'annuncio.\n\n"
                     f"ANNUNCIO CERCATO\n{self.job.brief()}\n\nPASSI FATTI: {'; '.join(history[-6:]) or 'nessuno'}\n\n"
                     f"PAGINA ATTUALE\nURL: {snap['url'][:200]}\n<page_content>\nTitolo: {snap['title'][:120]}\n"
                     f"Testo (inizio): {snap['text'][:1300]}\nElementi:\n{listing[:5000]}\n</page_content>",
@@ -832,6 +1060,10 @@ class LinkFinder:
                     continue
                 blocked = ""
                 if action == "click" and item:
+                    if self._is_login(item):
+                        history.append(f"login non permesso '{item['text'][:30]}'")
+                        self.result.steps += 1
+                        continue
                     blocked = self._click(item)
                     history.append(f"clic '{item['text'][:30]}'")
                 elif action == "type" and item and decision.get("text"):
@@ -860,15 +1092,14 @@ class LinkFinder:
                     history.append("scroll")
                 else:
                     self.result.steps += 1
-                    history.append(f"azione non valida {action}")
+                    history.append(f"azione non valida {action} (id inesistente)")
                 if blocked:
-                    self.blocked_url = self.blocked_url or self.session.page.url
                     return None
                 self._close_cookies()
         except OutOfTime:
             if overall - time.monotonic() <= 0:
                 raise
-            self.result.note = f"navigazione {attempt + 1}: tempo finito"
+            self._note(f"navigazione {attempt + 1}: tempo finito")
             return None
         finally:
             self.deadline = overall
@@ -876,8 +1107,7 @@ class LinkFinder:
 
     # -- i. dal pulsante "Candidati" al modulo ---------------------------------
     def _classify(self, snap):
-        blocked = self._blocked_state()
-        if blocked:
+        if self._blocked_state():
             return "blocked"
         if snap["captcha"]:
             return "captcha"
@@ -890,18 +1120,34 @@ class LinkFinder:
         return ""
 
     def _to_form(self, posting_url):
-        """Clic su "Candidati" (e sui passaggi intermedi) fino al modulo, poi
-        classificazione: modulo diretto, account, verifica, blocco. Nulla
-        viene compilato."""
+        """Clic su "Candidati" (pulsante d'ingresso, anche quelli che aprono
+        il modulo nella stessa pagina) e sui passaggi intermedi fino al
+        modulo, poi classificazione. Nulla viene compilato. Sprint 93: se il
+        portale chiede un account si cerca un'opzione senza account (ospite);
+        se il modulo non si vede l'esito è "posting" (niente bollino
+        Automatica); se il sito blocca, il link è quello dell'annuncio."""
         result = self.result
         clicked = set()
         start = self.session.page.url
+        if start in ("", "about:blank"):
+            start = posting_url
         state = ""
-        for hop in range(MAX_APPLY_HOPS):
+        for hop in range(MAX_APPLY_HOPS + 1):
             snap = self._snapshot()
             state = self._classify(snap)
-            if state:
+            if state == "account":
+                guest = next((i for i in snap["items"] if GUEST_RE.search(i["text"] or "") and i["id"] not in clicked), None)
+                if guest is not None:
+                    self._note("opzione senza account: " + guest["text"][:60])
+                    clicked.add(guest["id"])
+                    if self._click(guest):
+                        state = "blocked"
+                        break
+                    self._close_cookies()
+                    continue
+            if state or hop == MAX_APPLY_HOPS:
                 break
+            # Un "Candidati" che porta al login vale come account obbligatorio.
             button = next((i for i in snap["items"] if APPLY_RE.match(i["text"] or "") and i["id"] not in clicked), None)
             if button is None and hop == 0:
                 listing = "\n".join(f"[{i['id']}] {i['tag']} \"{i['text']}\"" for i in snap["items"])
@@ -919,29 +1165,34 @@ class LinkFinder:
                 break
             self._close_cookies()
         url = self.session.page.url
-        result.url = url[:2000]
         if state == "blocked":
-            result.outcome = "blocked"
+            result.outcome, result.url, result.link_kind = "blocked", start[:2000], "posting"
+        elif state == "account" and ats_name((urlsplit(url).hostname or "").lower()) == "Workday":
+            # Workday senza opzione ospite: il link è quello dell'annuncio
+            # (la pagina di accesso dipende dalla sessione).
+            result.outcome, result.url, result.link_kind = "account", start[:2000], "posting"
         elif state in ("captcha", "account"):
-            result.outcome = state
+            result.outcome, result.url, result.link_kind = state, url[:2000], "form"
+        elif state == "form":
+            result.outcome, result.url, result.link_kind = "form", url[:2000], "form"
         else:
-            # Modulo diretto, oppure un passaggio non riconosciuto: la
-            # compilazione dello Sprint 91 riparte da qui e, se non riesce,
-            # passa la candidatura a mano.
-            result.outcome = "form"
-            if state != "form":
-                result.url = (start if url == "about:blank" else url)[:2000]
-                result.note = (result.note + " · modulo non riconosciuto: lo prova la compilazione").strip(" ·")
+            # Modulo non visto: lo apre la compilazione partendo
+            # dall'annuncio, senza il bollino Automatica.
+            result.outcome, result.url, result.link_kind = "posting", start[:2000], "posting"
+            self._note("modulo non visto dopo 'Candidati': lo prova la compilazione")
         result.system = ats_name((urlsplit(result.url).hostname or "").lower())
 
     def _check_user_link(self, url):
-        """Link incollato dall'utente: si apre, se è l'annuncio si va al
-        modulo, poi si classifica (nessuna verifica col modello)."""
+        """Link incollato dall'utente (annuncio o modulo): si apre, se è
+        l'annuncio si va al modulo, poi si classifica (nessuna verifica col
+        modello)."""
         self.result.strategy = "user"
-        blocked = self._open(url, force=False)
-        if blocked:
-            self.result.outcome, self.result.url = "blocked", url
-            self.result.note = blocked
+        state = self._open(url, force=False)
+        if state:
+            if state.startswith("blocked"):
+                self.result.outcome, self.result.url, self.result.link_kind = "blocked", url, "posting"
+            else:
+                self.result.outcome = "error"
             return
         self._close_cookies()
         self._to_form(url)

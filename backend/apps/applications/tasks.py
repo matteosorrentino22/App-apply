@@ -49,6 +49,8 @@ SHORT_REASONS = {
     Reason.LOGIN_REQUIRED: gettext_lazy("il portale chiede un account"),
     Reason.CAPTCHA: gettext_lazy("il modulo chiede una verifica anti-robot"),
     Reason.SITE_BLOCKED: gettext_lazy("il sito non permette l'accesso al nostro assistente"),
+    Reason.UNREADABLE: gettext_lazy("non riusciamo a leggere l'annuncio sul sito dell'azienda"),
+    Reason.CERTIFICATE: gettext_lazy("il certificato di sicurezza del sito non è verificabile"),
 }
 
 
@@ -117,6 +119,13 @@ def _save_screenshot(application, field_name, content):
     if field_file:
         field_file.delete(save=False)
     field_file.save("screenshot.png", ContentFile(content), save=False)
+
+
+def _tls_notes(session):
+    """Sprint 93 (A36c): siti con la catena del certificato incompleta
+    (completata dall'AIA o connessione non verificata) nel RunLog."""
+    events = getattr(session, "tls_events", None) or []
+    return "".join(f" · certificato {event['note']}" for event in events)
 
 
 def _log(application, success, message):
@@ -198,6 +207,7 @@ def _fill(application):
     previous_plan = list(application.fill_plan or [])
     state = RunState()
     outcome, error, screenshot = None, "", b""
+    session = None
     try:
         with FormSession(application.form_url) as session:
             session.open()
@@ -228,13 +238,18 @@ def _fill(application):
         return "removed"
     common = {"fill_plan": state.plan, "steps": application.steps + state.steps,
               "ai_cost": application.ai_cost + state.cost, "progress_page": state.page}
+    if outcome is not None and outcome.kind in ("ready", "needs_input"):
+        # Sprint 93: partita dall'annuncio, la compilazione ha trovato il
+        # modulo: ora è un modulo vero (bollino Automatica).
+        common["link_kind"] = JobApplication.LinkKind.FORM
+    tls = _tls_notes(session)
     if application.status != Status.RUNNING:
         # L'utente ha segnato la candidatura a mano o l'ha rimossa nel frattempo.
         JobApplication.objects.filter(pk=application.pk).update(**common)
         return "superseded"
     if outcome is None:
         _finish(application, Status.FAILED, reason=Reason.ERROR, error=error, **common)
-        _log(application, False, error)
+        _log(application, False, error + tls)
         notify(application, "failed")
         return "failed"
     if outcome.kind == "needs_input":
@@ -254,7 +269,7 @@ def _fill(application):
     else:
         _finish(application, Status.FAILED, reason=Reason.ERROR, error=outcome.note, **common)
         notify(application, "failed")
-    _log(application, outcome.kind in ("ready", "needs_input"), f"agente: {outcome.kind} {outcome.reason}".strip())
+    _log(application, outcome.kind in ("ready", "needs_input"), f"agente: {outcome.kind} {outcome.reason}".strip() + tls)
     return outcome.kind
 
 
@@ -275,6 +290,7 @@ def _submit(application):
         return "unverified"
     package = build_package(application)
     result, errors, screenshot, error = "error", [], b"", ""
+    session = None
     try:
         with FormSession(application.form_url) as session:
             session.open()
@@ -320,14 +336,15 @@ def _submit(application):
     else:
         _finish(application, Status.FAILED, reason=Reason.ERROR, error=error)
         notify(application, "failed")
-    _log(application, result == "submitted", f"invio: {result}")
+    _log(application, result == "submitted", f"invio: {result}" + _tls_notes(session))
     return result
 
 
 # --- Sprint 92: ricerca del link al modulo ---------------------------------
 
 LinkState = JobApplication.LinkState
-OUTCOME_REASONS = {"account": Reason.LOGIN_REQUIRED, "captcha": Reason.CAPTCHA, "blocked": Reason.SITE_BLOCKED}
+OUTCOME_REASONS = {"account": Reason.LOGIN_REQUIRED, "captcha": Reason.CAPTCHA, "blocked": Reason.SITE_BLOCKED,
+                   "unreadable": Reason.UNREADABLE}
 
 
 @shared_task(bind=True)
@@ -407,12 +424,20 @@ def _search_link(application):
         careers_from=site.origin, confidence=result.confidence, system=result.system[:60],
         form_host=(urlsplit(result.url).hostname or "")[:255],
         steps=min(result.steps, 32000), seconds=seconds, google_queries=result.google_queries,
-        apify_cost=result.apify_cost, ai_cost=result.ai_cost, note=result.note[:300],
+        apify_cost=result.apify_cost, ai_cost=result.ai_cost, note=result.note[:1000],
+        certificate=result.certificate[:16],
     )
     if application is None or application.link_state not in (LinkState.SEARCHING, LinkState.CHECKING):
         # Candidatura rimossa o segnata a mano nel frattempo.
         return "superseded"
-    if result.outcome == "form":
+    if result.outcome in ("form", "posting") and result.certificate == "unverified":
+        # Sprint 93 (A36c): pagina letta senza poter verificare il
+        # certificato: l'agente non ci manda CV e dati, la fa l'utente.
+        _apply_link_result(application, result, Status.MANUAL_REQUIRED, Reason.CERTIFICATE)
+        notify(application, "manual")
+    elif result.outcome in ("form", "posting"):
+        # "posting" (Sprint 93): annuncio trovato ma modulo non visto; la
+        # compilazione parte dall'annuncio, senza il bollino Automatica.
         _apply_link_result(application, result, Status.TO_COMPLETE, "")
         from .services import maybe_start
 
@@ -428,7 +453,7 @@ def _search_link(application):
 
         maybe_start(application)
     else:
-        _link_not_found(application, result.note)
+        _link_not_found(application, result.note, site.careers_url)
     _log_link(application, search)
     return result.outcome
 
@@ -438,6 +463,8 @@ def _apply_link_result(application, result, status, reason, url=None):
     application.form_url = url[:2000]
     application.form_host = (urlsplit(url).hostname or "").lower()[:255]
     application.form_system = result.system[:60]
+    application.link_kind = result.link_kind if result.url and url == result.url else ""
+    application.careers_url = ""
     application.status = status
     application.reason = reason
     application.link_state = LinkState.DONE
@@ -445,10 +472,16 @@ def _apply_link_result(application, result, status, reason, url=None):
     application.save()
 
 
-def _link_not_found(application, note):
+def _link_not_found(application, note, careers_url=""):
+    from .link_finder import LOGIN_PATH_RE
+
     application.status = Status.NEEDS_LINK
     application.reason = ""
-    application.form_url = application.form_host = application.form_system = ""
+    application.form_url = application.form_host = application.form_system = application.link_kind = ""
+    # Sprint 93 (`candidatura-serve-link-sito`): il sito carriere noto si
+    # mostra all'utente, mai una pagina di login.
+    path = urlsplit(careers_url or "").path or ""
+    application.careers_url = "" if LOGIN_PATH_RE.search(path) else (careers_url or "")[:2000]
     application.link_state = LinkState.DONE
     application.error = (note or "")[:500]
     application.save()

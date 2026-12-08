@@ -90,6 +90,9 @@ class JobApplicationSerializer(serializers.ModelSerializer):
             "run_date", "starts_later", "form_screenshot_url", "confirmation_screenshot_url",
             # Sprint 92: ricerca del link e bollino "Automatica".
             "link_state", "automatic",
+            # Sprint 93: tipo del link (modulo o annuncio) e sito carriere
+            # noto in "Serve il link".
+            "link_kind", "careers_url",
         ]
 
     automatic = serializers.SerializerMethodField()
@@ -100,7 +103,9 @@ class JobApplicationSerializer(serializers.ModelSerializer):
         return obj.form_system or ats_name(obj.form_host)
 
     def get_automatic(self, obj):
-        return services.uses_agent(obj)
+        # Sprint 93: una pagina non riconosciuta come modulo (solo
+        # l'annuncio) non ha mai il bollino.
+        return services.uses_agent(obj) and obj.link_kind != JobApplication.LinkKind.POSTING
 
     def get_uses_agent(self, obj):
         return services.uses_agent(obj)

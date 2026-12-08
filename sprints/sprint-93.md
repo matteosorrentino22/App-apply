@@ -1,6 +1,6 @@
 # Sprint 93 — Correzioni delle candidature dopo le prime prove reali
 
-> **Periodo:** 2026-12-08 · **Branch:** `sprint-93-correzioni-candidature` (da `main` al commit 2693bec, dopo il rilascio dello Sprint 92) · **Stato:** da implementare.
+> **Periodo:** 2026-12-08 · **Branch:** `sprint-93-correzioni-candidature` (da `main` al commit 2693bec, dopo il rilascio dello Sprint 92) · **Stato:** implementato sul branch, in attesa di revisione (niente merge né deploy senza l'OK del committente).
 
 ## Input
 Le prime candidature reali dopo lo Sprint 92 (account Executive di prova del committente, 2026-12-08) e la verifica di Claude Code sui dati di produzione hanno mostrato quattro casi. Tracking: ID 32, 33, 34.
@@ -81,3 +81,50 @@ Il costo Apify registrato per ricerca risulta sottostimato: si legge appena fini
 3. **Workday senza account:** quante aziende lo permettono, dai numeri in Admin.
 4. **Annuncio non verificato** (punto 2): controllare in Admin che i link dati all'utente siano davvero gli annunci giusti.
 5. **Aggiornamento automatico:** consumo di richieste con molte candidature in corso.
+
+## Implementazione (2026-12-08)
+
+**Certificati** (`apps/applications/tls.py`, nuovo; `browser.py`): quando la lettura di una pagina https fallisce, `FormSession._repair_tls` diagnostica l'host con `ssl`. Catena incompleta (codici OpenSSL 2/20/21): si scaricano gli intermedi dagli indirizzi AIA del certificato (solo host pubblici, ≤ 64 KB, DER/PEM/PKCS7 letti con `cryptography`, già nelle dipendenze) e la connessione resta **verificata** fino a una radice del sistema (`chain_completed`). Se non basta, e solo se il certificato è valido oggi, emesso per quell'host e non autofirmato, connessione non verificata (`unverified`) **solo nelle sessioni della ricerca del link**; tutto il resto è rifiutato. Le pagine di quell'host passano poi da `tls.fetch` (senza seguire i reindirizzamenti, che il browser ricontrolla come prima) e `route.fulfill`. Registrato in `FormLinkSearch.certificate` (colonna, filtro e conteggi nel riepilogo di Admin), nella nota e nel `RunLog` della compilazione. Nessuna nuova dipendenza.
+
+**Ricerca del link** (`link_finder.py`, `navigate.js`, `tasks.py`):
+- "bloccato" solo per i blocchi veri: pagina di verifica (marcatori Cloudflare/PerimeterX/DataDome, titolo "Just a moment…", testo di verifica su pagina corta) o 403/429 "accesso negato" dopo un nuovo tentativo; sui 429 `Retry-After` (10–30 s) e al massimo 2 nuovi tentativi, anche per le API pubbliche degli ATS (`_http`). Timeout, rete e certificati sono "irraggiungibile";
+- esiti nuovi: blocco prima dell'annuncio → **Serve il link** con il sito carriere (`careers_url`, mai una pagina di login); annuncio trovato ma bloccato → **Da fare a mano** `site_blocked` con il link all'**annuncio** (`link_kind = posting`); annuncio trovato con `site:`/API ma pagina vuota → `unreadable`; modulo non visto dopo "Candidati" → `posting` (lo apre l'agente, niente bollino). L'annuncio non verificato si usa solo se titolo e azienda coincidono con l'indirizzo o il risultato Google (`_looks_like_posting`), e mai per un invio automatico;
+- note tecniche sempre in Admin (`note` fino a 1000 caratteri);
+- lingue: `navigate.js` legge hreflang, link con `lang` e selettore della lingua; prima la lingua dell'annuncio, poi le altre (lista, casella di ricerca, navigazione); `force_lang` non cambia più un `/en/` da solo; per la Svizzera query di riserva nelle altre lingue nazionali (`LINK_MAX_GOOGLE_QUERIES` 3 → 5);
+- Workday: portale letto dopo la lingua in ogni forma; dopo "Candidati" si cerca un'opzione senza account (`GUEST_RE`) e la si apre senza compilare; senza opzione → "il portale chiede un account" con il link all'annuncio;
+- mai un link di login come portale (`_discover_ats`, Google, navigazione);
+- costo Apify riletto una volta 4 s dopo la fine della run (si tiene il valore più alto).
+
+**Agente** (`agent.py`, `snapshot.js`): pulsante d'ingresso (`entry_like`, "APRE IL MODULO" nella pagina data al modello) premibile solo se nella pagina l'agente non ha compilato nulla e non ci sono campi obbligatori o file visibili; il pulsante d'invio resta rifiutato (ready_to_submit, clic finale del backend). Handoff `unsupported` con campi obbligatori vuoti → "Servono risposte" (esclusi campi trappola e senza etichetta; con un dato sensibile resta l'handoff). Quando la compilazione arriva al modulo `link_kind` diventa `form`.
+
+**Frontend:** pulsante **Aggiorna** e riga "Aggiornata alle HH:MM · si aggiorna da sola…"; aggiornamento ogni 10 s solo con la pagina visibile e subito al ritorno; **Serve il link** con il riquadro Sito dell'azienda; "Apri l'annuncio sul sito dell'azienda" e testi per annuncio bloccato, non leggibile, certificato non verificabile e Workday con account; traduzioni it/en; stati finti `needs_link_site` e `manual_blocked_posting` in `set_e2e_application`.
+
+**Migrazione** `applications/0006_sprint93_link_kind` (solo schema).
+
+**Decisioni prese in implementazione** (da confermare in revisione):
+1. **Connessione non verificata solo per leggere.** La strada 2 vale solo nella ricerca del link (pagine pubbliche, nessun dato dell'utente). Per compilare e inviare serve la catena verificata (strada 1, AIA); se non c'è, la candidatura va "Da fare a mano" con il motivo nuovo `certificate` ("il certificato di sicurezza del sito non è verificabile"). Così CV e dati non viaggiano mai su una connessione non verificata e **l'informativa resta 1.5** (il modo in cui i dati arrivano ai siti non cambia). Nel caso reale dell'azienda col certificato errato Chromium apriva il sito, quindi l'AIA basta: la candidatura resta automatica.
+2. Workday con account e senza opzione ospite: il link dato all'utente è l'annuncio (la pagina di accesso dipende dalla sessione), con il testo "Abbiamo trovato l'annuncio: aprilo e tocca Candidati".
+3. Un "Candidati" che porta a una pagina di login vale come "account obbligatorio" (come nello Sprint 92); il divieto vale per la scelta del portale.
+4. Annuncio trovato ma irraggiungibile o vuoto (non bloccato) → motivo `unreadable`.
+
+**Differenze dai mockup:** in `Docs/design/SCREENS.md`, sezione Sprint 93: Aggiorna con il `Button` secondario e lo `Spinner` dell'app; la nota "si aggiorna da sola" solo con ricerche o compilazioni in corso; senza sito carriere noto restano i tre passi dello Sprint 92; "Da fare a mano" con il link all'annuncio e i motivi nuovi senza mockup. In più, con il testo Grande su schermi stretti il pulsante Aggiorna va sotto il titolo.
+
+## Verifica (2026-12-08)
+- **Backend:** 635 test Django, tutti verdi (`-e DJANGO_DEBUG=true -e REGISTRATION_INVITE_CODE=`, Postgres usa e getta); 26 nuovi in `test_sprint93.py`, un caso per ogni problema della scheda, con siti finti in locale (HTTP e HTTPS con certificati generati nel test: radice, intermedio servito come AIA, certificato finale), Google e modello finti: nessun sito reale. Aggiornati 2 test dello Sprint 92: un 403 prima dell'annuncio ora dà "non trovato" con il motivo nella nota, e `/es/` non si cambia più da solo. `makemigrations --check`: nessuna differenza.
+- **e2e** (stack usa e getta con la produzione accesa, senza server di anteprima): `applications.spec.js` 7/7 (nuovo test Sprint 93); `layout.spec.js` 10/10 su Chromium (360/390/1280 px); le 4 prove delle candidature (Candidature, compilazione automatica, link al modulo, correzioni delle candidature) verdi anche su iPhone 13 e iPhone SE. Problemi trovati e corretti: con il testo Grande a 320–360 px titolo e Aggiorna sforavano di 2–3 px (ora il pulsante va a capo); il pulsante misurava 41 px nel WebKit emulato per lo zoom "Come il telefono" (16/17), mentre l'altezza CSS è 44 px: il test misura l'altezza CSS.
+- **Lint** (`oxlint src e2e`): 0 errori (9 avvisi già presenti). **Build** Vite: ok.
+- **Traduzioni:** 2 voci nuove del backend tradotte, nessuna `fuzzy`, `.mo` ricompilato; chiavi it/en della PWA aggiunte in coppia.
+- Nessuna ricerca né candidatura reale fatta con il codice dello sprint.
+
+## Risposte ai "Punti da verificare in revisione"
+1. **Certificati:** i casi finiscono in Admin → Form link searches (colonna e filtro `certificate`, conteggi nel riepilogo: `chain_completed`, `unverified`, `refused`) e nella nota. Nel caso reale Chromium apriva il sito, quindi l'intermedio dall'AIA dovrebbe bastare. Il rischio indicato è stato chiuso così: la connessione non verificata si usa solo per **leggere** pagine pubbliche e mai per compilare o inviare. Se servisse, la candidatura va "Da fare a mano" con motivo `certificate`, e CV e dati non viaggiano mai su una connessione non verificata (informativa invariata, 1.5).
+2. **Pulsante d'ingresso:** l'agente lo può premere solo se (a) il testo è uno dei testi d'ingresso ("Apply", "Postuler", "Bewerben", "Candidati"…, mai "Submit", "Invia", "Envoyer", "Absenden"), (b) nella pagina non ha compilato nulla e (c) non ci sono campi obbligatori o file visibili. Il caso "candidatura in un clic" con CV già salvato richiede un account sul portale, che l'agente non apre mai. Resta il caso teorico di un modulo con soli campi facoltativi e pulsante "Apply" come invio: da controllare su un campione nei `RunLog` e negli screenshot. Se si vuole zero rischio, si può limitare l'eccezione ai pulsanti fuori da un `<form>`.
+3. **Workday senza account:** nella nota della ricerca c'è "opzione senza account: …" quando l'agente l'ha trovata; gli esiti `form` con sistema Workday contro `account` si contano in Admin (filtri esito e sistema).
+4. **Annuncio non verificato:** le righe hanno la nota "annuncio non verificato: …" ed esito `blocked`/`unreadable`, con il link all'annuncio salvato nella candidatura; da controllare a mano in Admin. Il link si usa solo se titolo e azienda coincidono con l'indirizzo o il risultato Google, e mai per un invio automatico.
+5. **Aggiornamento automatico:** una GET della lista ogni 10 s solo con la pagina visibile e solo mentre qualcosa è in corso (stesso endpoint e stessa frequenza di prima, non per candidatura): con la pagina aperta circa 6 richieste al minuto per utente, indipendenti dal numero di candidature.
+
+## Cosa manca / dubbi aperti
+- conferma della scelta "connessione non verificata solo per leggere" (decisione 1 sopra), invece della strada 2 anche per la compilazione (che richiederebbe l'informativa 1.6);
+- prima prova reale dopo il rilascio sulle quattro aziende della verifica, da un account Executive di prova del committente;
+- confronto del costo Apify riletto con la console di Apify dopo le prime ricerche;
+- rilascio: nuova migrazione `0006` e default `LINK_MAX_GOOGLE_QUERIES` 5 (il `.env` di produzione non lo imposta), procedura in `DEPLOY.md` §4.17.
