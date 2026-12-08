@@ -1,6 +1,6 @@
 # Sprint 92 — Link al modulo dell'azienda
 
-> **Periodo:** 2026-12-08 · **Branch:** `sprint-92-link-modulo` (da `main` al commit 2bfeb49, dopo il rilascio dello Sprint 91) · **Stato:** implementato sul branch, **non rilasciato** (merge e deploy dopo l'OK del committente).
+> **Periodo:** 2026-12-08 · **Branch:** `sprint-92-link-modulo` (da `main` al commit 2bfeb49, dopo il rilascio dello Sprint 91) · **Stato:** **rilasciato in produzione il 2026-12-08** (fast-forward in `main` dopo l'OK del committente).
 
 ## Input
 Lo Sprint 91 legge il link al modulo dalla pagina pubblica dell'annuncio su LinkedIn, che però non lo contiene: in produzione tutte le candidature diventano "Da fare a mano". Due prove sul VPS (2026-12-07/08, script in `/tmp`, niente codice dell'app) hanno misurato un'alternativa su 50 annunci reali:
@@ -184,3 +184,9 @@ Nessuna notifica quando la candidatura sarà automatica: lo si vede dal bollino,
 - riaccettazione dell'informativa 1.5 da parte di tutti gli utenti al primo accesso;
 - piano Apify condiviso con le raccolte (punto 3);
 - schermate dello Sprint 92 da aggiungere a `layout.spec.js`.
+
+## Rilascio (2026-12-08)
+- Prima: nessuna raccolta negli ultimi 30 minuti, nessuna candidatura in coda o in compilazione, worker vuoti; backup locale; tag `pre-sprint92` delle immagini; fast-forward di `main`.
+- Build e `up -d` da `docker-compose.prod.yml`. **Problema:** con il solo `build web` (come scritto in `DEPLOY.md`) `worker`, `worker-apply` e `beat` erano ripartiti con l'immagine vecchia: ricostruiti e riavviati subito (pochi minuti con il codice vecchio, nessun task in corso); `DEPLOY.md` §4.16 corretto.
+- Verifiche: migrazione `applications/0005_link_search` applicata; `worker-apply` `ready` con `find_form_link` registrato; informativa **1.5** attiva (le API chiedono di riaccettarla, come previsto); Admin delle ricerche e dei siti carriere 200 con il credito Apify del mese (6 % usato); home, login e API 200; nessun errore nei log.
+- Nessuna ricerca reale fatta durante il rilascio: la prima la fa il committente da un account Executive di prova.
