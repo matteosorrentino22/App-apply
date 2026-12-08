@@ -129,3 +129,10 @@ Il costo Apify registrato per ricerca risulta sottostimato: si legge appena fini
 - prima prova reale dopo il rilascio sulle quattro aziende della verifica, da un account Executive di prova del committente;
 - confronto del costo Apify riletto con la console di Apify dopo le prime ricerche;
 - rilascio: nuova migrazione `0006` e default `LINK_MAX_GOOGLE_QUERIES` 5 (il `.env` di produzione non lo imposta), procedura in `DEPLOY.md` §4.17.
+
+## Rilascio (2026-12-08)
+- Prima: nessuna raccolta negli ultimi 30 minuti, nessuna candidatura in coda, in compilazione o in invio, nessuna ricerca del modulo in corso, worker vuoti; backup locale (`backup_database`); tag `pre-sprint93` delle immagini; fast-forward di `main` (commit `41d0454`).
+- Build da `docker-compose.prod.yml` di `web`, `worker`, `worker-apply`, `beat` e poi `frontend-build`; `up -d` degli stessi servizi (§4.17).
+- Verifiche: migrazione `applications/0006_sprint93_link_kind` applicata; `worker-apply` `ready` con `find_form_link` e `run_application`; tutti i container da `docker-compose.prod.yml` e i cinque servizi con l'immagine appena costruita (codice nuovo controllato in `web`, `worker`, `worker-apply` e `beat`); bundle della PWA nuovo (pulsante Aggiorna); home, `/api/legal/` e login dell'Admin 200 (le API delle candidature 401 senza accesso, come previsto); informativa ancora 1.5 (nessuna riaccettazione); `LINK_MAX_GOOGLE_QUERIES` = 5 (il `.env` non lo imposta); nessun errore nei log dei servizi nei 10 minuti dopo l'avvio.
+- Problemi: nessuno.
+- Nessuna ricerca né candidatura reale fatta durante il rilascio: la prova sulle quattro aziende la fa il committente.
