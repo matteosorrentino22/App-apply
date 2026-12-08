@@ -93,6 +93,17 @@ Codice dello Sprint 91: `pages/applications/AgentViews.jsx` (`AgentProgress`, `Q
 | `risposte-standard` | Questionario delle risposte standard con dati sensibili solo su consenso | 90 |
 | `candidature-bloccata` | Sezione bloccata per Free e Pro con invito a Executive | 90 |
 
+### Sprint 92 — Link al modulo dell'azienda (**progettato**, da implementare)
+
+| Mockup | Cosa mostra | Sprint |
+|---|---|---|
+| `candidatura-link-swipe` | Avviso dello swipe "Aggiunta alle candidature · cerchiamo il modulo dell'azienda" | 92 |
+| `candidature-lista-automatica` | Lista con bollino **⚡ Automatica**, stato "Serve il link" e motivo del "Da fare a mano" (anche "Easy Apply di LinkedIn") | 92 |
+| `candidatura-cerco-modulo`, `candidatura-modulo-trovato` | Nuovo primo passo "Modulo sul sito dell'azienda": in ricerca, poi trovato con sistema e sito | 92 |
+| `candidatura-serve-link`, `candidatura-serve-link-errore`, `candidatura-controllo-link` | Modulo non trovato: guida, link incollato dall'utente, errore per i link di LinkedIn, controllo del link | 92 |
+| `candidatura-a-mano-link-diretto`, `candidatura-a-mano-pacchetto-azienda`, `candidatura-a-mano-motivi` | "Da fare a mano" con motivo e "Apri il modulo sul sito dell'azienda"; testi dei motivi | 92 |
+| `candidature-notifiche-link` | Notifiche "Serve il link" e "Da fare a mano" | 92 |
+
 ## 5. Accesso, onboarding, legale
 | Mockup | Codice | Cosa cambia |
 |---|---|---|
