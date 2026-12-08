@@ -110,6 +110,7 @@ Codice dello Sprint 91: `pages/applications/AgentViews.jsx` (`AgentProgress`, `Q
 - con il motivo "Sito non raggiungibile" il pulsante apre la pagina del sito che ha bloccato l'assistente (etichetta "Apri il modulo sul sito dell'azienda"), non distingue "sito carriere" e "annuncio su LinkedIn" come in `candidatura-a-mano-motivi`; senza link apre l'annuncio su LinkedIn;
 - il bollino **Automatica** è uno span con i colori della scheda (`#2b2317` / `#f3e1b8`) e l'icona Zap di lucide, non un nuovo componente del design system;
 - in **Serve il link** l'errore dei link di LinkedIn si mostra subito nell'app (controllo anche lato server); per un link non valido c'è un secondo messaggio ("copia l'indirizzo completo… https://…") non disegnato nel mockup;
+- nella card della lista, con un nome d'azienda lungo, il motivo ("Easy Apply di LinkedIn", "modulo non trovato", …) va su una riga a sé invece di essere tagliato insieme all'azienda (nel mockup le aziende sono corte e tutto sta su una riga);
 - le notifiche (`candidature-notifiche-link`) hanno i testi del mockup; per i motivi senza testo breve resta la notifica generica "da fare a mano" dello Sprint 91.
 
 ## 5. Accesso, onboarding, legale

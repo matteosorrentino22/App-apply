@@ -146,6 +146,13 @@ async function eachWidth(page, testInfo, visit) {
   expect(all, all.join('\n')).toEqual([])
 }
 
+// Lingua dell'account: dopo l'accesso la PWA usa `interface_language` del
+// server, non solo quella salvata nel browser (Sprint 92: senza questo il
+// giro "in inglese" restava in italiano).
+function setAccountLanguage(jobId, lang) {
+  python(['shell'], `from apps.jobs.models import Job\nu = Job.objects.get(pk=${jobId}).user\nu.interface_language = "${lang}"\nu.save(update_fields=["interface_language"])\n`)
+}
+
 test.describe.configure({ timeout: 240000 })
 
 test('impaginazione: pagine di accesso', async ({ page }, testInfo) => {
@@ -356,6 +363,7 @@ test('impaginazione: compilazione automatica delle candidature', async ({ page, 
     await check(page, testInfo, `${prefix}agent-questions`, all)
   }
   await eachWidth(page, testInfo, (all) => visit(all, ''))
+  setAccountLanguage(jobId, 'en')
   await page.evaluate(() => {
     window.localStorage.setItem('appapply.textSize', 'large')
     window.localStorage.setItem('app_apply_lang', 'en')
@@ -365,5 +373,79 @@ test('impaginazione: compilazione automatica delle candidature', async ({ page, 
     if (width) await page.setViewportSize({ width, height: 800 })
     await visit(all, 'large-en-')
   }
+  expect(await page.evaluate(() => document.documentElement.lang)).toBe('en')
+  expect(all, all.join('\n')).toEqual([])
+})
+
+// Sprint 92: link al modulo dell'azienda con testi lunghi (stati finti,
+// nessuna ricerca reale): lista con Automatica / Serve il link / Easy Apply,
+// Serve il link anche con l'errore del link di LinkedIn, controllo del link,
+// modulo trovato con il bollino, Da fare a mano con link diretto e motivo;
+// in italiano e in inglese, anche con il testo Grande.
+const LINK_DATA = `
+from apps.applications.models import ApplicationAnswers, JobApplication
+from apps.jobs.models import Job
+job = Job.objects.get(pk=__JOB__)
+u = job.user
+u.plan = "executive"; u.save()
+ApplicationAnswers.objects.get_or_create(user=u, defaults=dict(work_authorizations=[{"country": "Italia", "status": "yes"}], visa_sponsorship="no",
+  expected_salary="Tra 55.000 e 65.000 euro lordi annui", notice_period="Tre mesi", relocation="maybe"))
+company = "Società Internazionale di Consulenza Strategica e Trasformazione Digitale S.p.A."
+host = "carriere-e-opportunita-di-lavoro.societa-internazionale-consulenza.example"
+url = "https://" + host + "/offerte/responsabile-senior-sviluppo-commerciale/candidatura?lingua=it&fonte=linkedin"
+JobApplication.objects.create(user=u, job=job, status="needs_link", link_state="done")
+jobs = {j.external_id: j for j in Job.objects.filter(user=u, external_id__in=["e2e-1", "e2e-2", "e2e-3", "e2e-4"])}
+Job.objects.filter(pk__in=[j.pk for j in jobs.values()]).update(company=company, apply_type="external")
+Job.objects.filter(pk=jobs["e2e-4"].pk).update(apply_type="easy_apply")
+found = JobApplication.objects.create(user=u, job=jobs["e2e-1"], status="to_complete", link_state="done", form_url=url, form_host=host, form_system="SAP SuccessFactors Recruiting")
+checking = JobApplication.objects.create(user=u, job=jobs["e2e-2"], status="to_complete", link_state="checking", form_url=url, form_host=host)
+manual = JobApplication.objects.create(user=u, job=jobs["e2e-3"], status="manual_required", reason="login_required", link_state="done", form_url=url, form_host=host, form_system="Workday")
+JobApplication.objects.create(user=u, job=jobs["e2e-4"], status="manual_required", reason="easy_apply")
+print("IDS", found.job_id, checking.job_id, manual.job_id)
+`
+
+test('impaginazione: link al modulo dell’azienda', async ({ page, request }, testInfo) => {
+  const jobId = await longDataUser(page, request)
+  const [foundId, checkingId, manualId] = python(['shell'], LINK_DATA.replace('__JOB__', jobId)).match(/IDS (\d+) (\d+) (\d+)/).slice(1)
+  const visit = async (all, prefix) => {
+    await page.goto('/applications')
+    await expect(page.getByTestId('automatic-badge').first()).toBeVisible({ timeout: 20000 })
+    // Il motivo resta leggibile anche con il nome dell'azienda lunghissimo.
+    for (const hint of [/Easy Apply/, /modulo non trovato|form not found/, /chiede un account|asks for an account|account/]) {
+      const text = page.getByTestId('application-card-hint').filter({ hasText: hint }).first().locator(':scope > span').last()
+      expect(await text.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1)).toBe(true)
+    }
+    await check(page, testInfo, `${prefix}link-list`, all)
+    await page.goto(`/applications/${jobId}`)
+    await expect(page.getByTestId('application-needs-link')).toBeVisible({ timeout: 20000 })
+    await check(page, testInfo, `${prefix}needs-link`, all)
+    await page.getByTestId('form-link-input').fill('https://www.linkedin.com/jobs/view/1234567890/?refId=abcdefghijklmnopqrstuvwxyz')
+    await page.getByTestId('application-needs-link').locator('button[type="submit"]').click()
+    await expect(page.getByTestId('application-needs-link').getByText(/LinkedIn link|link di LinkedIn/)).toBeVisible({ timeout: 20000 })
+    await check(page, testInfo, `${prefix}needs-link-error`, all)
+    await page.goto(`/applications/${checkingId}`)
+    await expect(page.getByTestId('form-link-checking')).toBeVisible({ timeout: 20000 })
+    await check(page, testInfo, `${prefix}link-checking`, all)
+    await page.goto(`/applications/${foundId}`)
+    await expect(page.getByTestId('form-link-found')).toBeVisible({ timeout: 20000 })
+    await expect(page.getByTestId('automatic-badge')).toBeVisible()
+    await check(page, testInfo, `${prefix}link-found`, all)
+    await page.goto(`/applications/${manualId}`)
+    await expect(page.getByTestId('open-company-form')).toBeVisible({ timeout: 20000 })
+    await expect(page.getByTestId('application-manual-reason')).toBeVisible()
+    await check(page, testInfo, `${prefix}manual-direct-link`, all)
+  }
+  await eachWidth(page, testInfo, (all) => visit(all, ''))
+  setAccountLanguage(jobId, 'en')
+  await page.evaluate(() => {
+    window.localStorage.setItem('appapply.textSize', 'large')
+    window.localStorage.setItem('app_apply_lang', 'en')
+  })
+  const all = []
+  for (const width of testInfo.project.name === 'chromium' ? [360] : [null]) {
+    if (width) await page.setViewportSize({ width, height: 800 })
+    await visit(all, 'large-en-')
+  }
+  expect(await page.evaluate(() => document.documentElement.lang)).toBe('en')
   expect(all, all.join('\n')).toEqual([])
 })

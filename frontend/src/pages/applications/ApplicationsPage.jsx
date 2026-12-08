@@ -105,8 +105,14 @@ function ApplicationCard({ application, onRemove }) {
           >
             {job.title}
           </Link>
-          <span className="truncate text-[13px] text-muted-foreground">
-            {job.company} · {cardHint(application, t, lang)}
+          {/* Sprint 92: con un'azienda lunga il motivo (es. "Easy Apply di
+              LinkedIn") non si perde: se non sta sulla riga va sotto, intero. */}
+          <span className="flex min-w-0 flex-wrap text-[13px] leading-snug text-muted-foreground" data-testid="application-card-hint">
+            <span className="max-w-full truncate">{job.company}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              <span aria-hidden="true">{'\u00a0·\u00a0'}</span>
+              {cardHint(application, t, lang)}
+            </span>
           </span>
         </div>
         {!isSent(application) && pending > 0 ? (
