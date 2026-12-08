@@ -1,6 +1,6 @@
 # Sprint 93 — Correzioni delle candidature dopo le prime prove reali
 
-> **Periodo:** 2026-12-08 · **Branch:** `sprint-93-correzioni-candidature` (da `main` al commit 2693bec, dopo il rilascio dello Sprint 92) · **Stato:** implementato sul branch, in attesa di revisione (niente merge né deploy senza l'OK del committente).
+> **Periodo:** 2026-12-08 · **Branch:** `sprint-93-correzioni-candidature` (da `main` al commit 2693bec, dopo il rilascio dello Sprint 92) · **Stato:** implementato, approvato dal committente il 2026-12-08 e rilasciato (sezione Rilascio).
 
 ## Input
 Le prime candidature reali dopo lo Sprint 92 (account Executive di prova del committente, 2026-12-08) e la verifica di Claude Code sui dati di produzione hanno mostrato quattro casi. Tracking: ID 32, 33, 34.
@@ -80,6 +80,7 @@ Il costo Apify registrato per ricerca risulta sottostimato: si legge appena fini
 2. **Pulsante d'ingresso:** verificare su un campione che l'agente non clicchi mai un pulsante che invia davvero (es. "candidatura in un clic" con CV già salvato sul portale).
 3. **Workday senza account:** quante aziende lo permettono, dai numeri in Admin.
 4. **Annuncio non verificato** (punto 2): controllare in Admin che i link dati all'utente siano davvero gli annunci giusti.
+6. **Invii non voluti (aggiunto dal committente in revisione):** controllare in Admin (candidature, `RunLog` dell'agente e screenshot) che il pulsante d'ingresso non abbia mai fatto partire un invio non voluto: nessuna candidatura deve risultare inviata senza la conferma dell'utente.
 5. **Aggiornamento automatico:** consumo di richieste con molte candidature in corso.
 
 ## Implementazione (2026-12-08)
@@ -101,7 +102,7 @@ Il costo Apify registrato per ricerca risulta sottostimato: si legge appena fini
 
 **Migrazione** `applications/0006_sprint93_link_kind` (solo schema).
 
-**Decisioni prese in implementazione** (da confermare in revisione):
+**Decisioni prese in implementazione** (confermate dal committente il 2026-12-08: certificati come sotto, informativa 1.5; pulsante d'ingresso lasciato com'è, anche dentro un `<form>`, perché molti siti hanno tutta la pagina in un unico modulo):
 1. **Connessione non verificata solo per leggere.** La strada 2 vale solo nella ricerca del link (pagine pubbliche, nessun dato dell'utente). Per compilare e inviare serve la catena verificata (strada 1, AIA); se non c'è, la candidatura va "Da fare a mano" con il motivo nuovo `certificate` ("il certificato di sicurezza del sito non è verificabile"). Così CV e dati non viaggiano mai su una connessione non verificata e **l'informativa resta 1.5** (il modo in cui i dati arrivano ai siti non cambia). Nel caso reale dell'azienda col certificato errato Chromium apriva il sito, quindi l'AIA basta: la candidatura resta automatica.
 2. Workday con account e senza opzione ospite: il link dato all'utente è l'annuncio (la pagina di accesso dipende dalla sessione), con il testo "Abbiamo trovato l'annuncio: aprilo e tocca Candidati".
 3. Un "Candidati" che porta a una pagina di login vale come "account obbligatorio" (come nello Sprint 92); il divieto vale per la scelta del portale.
@@ -118,13 +119,13 @@ Il costo Apify registrato per ricerca risulta sottostimato: si legge appena fini
 
 ## Risposte ai "Punti da verificare in revisione"
 1. **Certificati:** i casi finiscono in Admin → Form link searches (colonna e filtro `certificate`, conteggi nel riepilogo: `chain_completed`, `unverified`, `refused`) e nella nota. Nel caso reale Chromium apriva il sito, quindi l'intermedio dall'AIA dovrebbe bastare. Il rischio indicato è stato chiuso così: la connessione non verificata si usa solo per **leggere** pagine pubbliche e mai per compilare o inviare. Se servisse, la candidatura va "Da fare a mano" con motivo `certificate`, e CV e dati non viaggiano mai su una connessione non verificata (informativa invariata, 1.5).
-2. **Pulsante d'ingresso:** l'agente lo può premere solo se (a) il testo è uno dei testi d'ingresso ("Apply", "Postuler", "Bewerben", "Candidati"…, mai "Submit", "Invia", "Envoyer", "Absenden"), (b) nella pagina non ha compilato nulla e (c) non ci sono campi obbligatori o file visibili. Il caso "candidatura in un clic" con CV già salvato richiede un account sul portale, che l'agente non apre mai. Resta il caso teorico di un modulo con soli campi facoltativi e pulsante "Apply" come invio: da controllare su un campione nei `RunLog` e negli screenshot. Se si vuole zero rischio, si può limitare l'eccezione ai pulsanti fuori da un `<form>`.
+2. **Pulsante d'ingresso:** l'agente lo può premere solo se (a) il testo è uno dei testi d'ingresso ("Apply", "Postuler", "Bewerben", "Candidati"…, mai "Submit", "Invia", "Envoyer", "Absenden"), (b) nella pagina non ha compilato nulla e (c) non ci sono campi obbligatori o file visibili. Il caso "candidatura in un clic" con CV già salvato richiede un account sul portale, che l'agente non apre mai. Resta il caso teorico di un modulo con soli campi facoltativi e pulsante "Apply" come invio: da controllare su un campione nei `RunLog` e negli screenshot. Il committente ha scelto di non limitarla ai pulsanti fuori da un `<form>`: si controlla in Admin (punto 6).
 3. **Workday senza account:** nella nota della ricerca c'è "opzione senza account: …" quando l'agente l'ha trovata; gli esiti `form` con sistema Workday contro `account` si contano in Admin (filtri esito e sistema).
 4. **Annuncio non verificato:** le righe hanno la nota "annuncio non verificato: …" ed esito `blocked`/`unreadable`, con il link all'annuncio salvato nella candidatura; da controllare a mano in Admin. Il link si usa solo se titolo e azienda coincidono con l'indirizzo o il risultato Google, e mai per un invio automatico.
+6. **Invii non voluti (aggiunto dal committente in revisione):** controllare in Admin (candidature, `RunLog` dell'agente e screenshot) che il pulsante d'ingresso non abbia mai fatto partire un invio non voluto: nessuna candidatura deve risultare inviata senza la conferma dell'utente.
 5. **Aggiornamento automatico:** una GET della lista ogni 10 s solo con la pagina visibile e solo mentre qualcosa è in corso (stesso endpoint e stessa frequenza di prima, non per candidatura): con la pagina aperta circa 6 richieste al minuto per utente, indipendenti dal numero di candidature.
 
 ## Cosa manca / dubbi aperti
-- conferma della scelta "connessione non verificata solo per leggere" (decisione 1 sopra), invece della strada 2 anche per la compilazione (che richiederebbe l'informativa 1.6);
 - prima prova reale dopo il rilascio sulle quattro aziende della verifica, da un account Executive di prova del committente;
 - confronto del costo Apify riletto con la console di Apify dopo le prime ricerche;
 - rilascio: nuova migrazione `0006` e default `LINK_MAX_GOOGLE_QUERIES` 5 (il `.env` di produzione non lo imposta), procedura in `DEPLOY.md` §4.17.
