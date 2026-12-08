@@ -113,6 +113,13 @@ Codice dello Sprint 91: `pages/applications/AgentViews.jsx` (`AgentProgress`, `Q
 - nella card della lista, con un nome d'azienda lungo, il motivo ("Easy Apply di LinkedIn", "modulo non trovato", …) va su una riga a sé invece di essere tagliato insieme all'azienda (nel mockup le aziende sono corte e tutto sta su una riga);
 - le notifiche (`candidature-notifiche-link`) hanno i testi del mockup; per i motivi senza testo breve resta la notifica generica "da fare a mano" dello Sprint 91.
 
+### Sprint 93 — Correzioni delle candidature (**progettato**, da implementare)
+
+| Mockup | Cosa mostra | Sprint |
+|---|---|---|
+| `candidature-aggiorna`, `candidature-aggiorna-in-corso` | Pulsante **Aggiorna** accanto al titolo (rotellina mentre aggiorna) e riga "Aggiornata alle HH:MM · si aggiorna da sola mentre cerchiamo i moduli" | 93 |
+| `candidatura-serve-link-sito` | "Serve il link" con il riquadro **Sito dell'azienda** ("Apri il sito dell'azienda", "oppure apri l'annuncio su LinkedIn") e campo per il link dell'annuncio o del modulo | 93 |
+
 ## 5. Accesso, onboarding, legale
 | Mockup | Codice | Cosa cambia |
 |---|---|---|
