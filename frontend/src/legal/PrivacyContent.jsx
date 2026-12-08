@@ -121,7 +121,7 @@ function PrivacyIt({ info, version, date, minAge }) {
         <p>
           L'app usa modelli di intelligenza artificiale (Claude, tramite il servizio Amazon Bedrock) per: estrarre il
           profilo dal CV caricato, valutare l'affinità delle offerte con il tuo profilo (punteggio, punti di forza e
-          lacune, modalità di lavoro dell'offerta), ricavare dalla descrizione del lavoro dei desideri le parole chiave della ricerca e segnalare le offerte molto vicine a quel lavoro, generare CV, lettere di presentazione e messaggi, rispondere nella chat degli editor e, per il piano Executive, compilare i moduli di candidatura sui siti delle aziende.
+          lacune, modalità di lavoro dell'offerta), ricavare dalla descrizione del lavoro dei desideri le parole chiave della ricerca e segnalare le offerte molto vicine a quel lavoro, generare CV, lettere di presentazione e messaggi, rispondere nella chat degli editor e, per il piano Executive, cercare e compilare i moduli di candidatura sui siti delle aziende.
         </p>
         <BulletList>
           <li>
@@ -165,7 +165,14 @@ function PrivacyIt({ info, version, date, minAge }) {
             <strong>Aziende a cui ti candidi</strong> (piano Executive): quando confermi l'invio, i dati del modulo
             (dati di contatto, CV, cover letter, risposte) vanno all'azienda e al sistema che usa per le candidature
             (es. Greenhouse, Lever, Workday), che li trattano come titolari autonomi secondo la loro informativa. Per
-            trovare il modulo leggiamo la pagina pubblica dell'annuncio su LinkedIn, senza inviare tuoi dati.
+            trovare il modulo un nostro assistente cerca l'annuncio sul sito carriere dell'azienda e sul suo sistema
+            per le candidature, aprendo solo pagine pubbliche: non si registra, non accede e non compila nulla.
+          </li>
+          <li>
+            <strong>Ricerca del modulo di candidatura</strong> (piano Executive): Apify (ricerche Google) riceve solo
+            il nome dell'azienda e il titolo dell'annuncio, l'AI legge le pagine pubbliche del sito carriere,{' '}
+            <strong>nessun</strong> tuo dato personale. Se incolli tu il link del modulo, lo apriamo per controllarlo.
+            Il sito carriere trovato viene salvato per azienda, senza dati degli utenti.
           </li>
           <li>
             <strong>Invio delle email di servizio:</strong> Google (Gmail) — l'indirizzo email e il contenuto del
@@ -403,7 +410,7 @@ function PrivacyEn({ info, version, date, minAge }) {
       <Section title="4. Use of artificial intelligence">
         <p>
           The app uses artificial intelligence models (Claude, through the Amazon Bedrock service) to: extract the
-          profile from the uploaded CV, assess how well job offers match your profile (score, strengths and gaps, the offer's work mode), derive the search keywords from your dream job description and flag the offers that are very close to it, generate CVs, cover letters and messages, reply in the editors' chat and, for the Executive plan, fill in application forms on company websites.
+          profile from the uploaded CV, assess how well job offers match your profile (score, strengths and gaps, the offer's work mode), derive the search keywords from your dream job description and flag the offers that are very close to it, generate CVs, cover letters and messages, reply in the editors' chat and, for the Executive plan, find and fill in application forms on company websites.
         </p>
         <BulletList>
           <li>
@@ -447,7 +454,14 @@ function PrivacyEn({ info, version, date, minAge }) {
             <strong>Companies you apply to</strong> (Executive plan): when you confirm the submission, the form data
             (contact details, CV, cover letter, answers) goes to the company and to the system it uses for
             applications (e.g. Greenhouse, Lever, Workday), which process it as independent controllers under their
-            own privacy policy. To find the form we read the public job page on LinkedIn, without sending your data.
+            own privacy policy. To find the form, our assistant looks for the job on the company's careers site and on its
+            application system, opening only public pages: it never registers, signs in or fills in anything.
+          </li>
+          <li>
+            <strong>Search for the application form</strong> (Executive plan): Apify (Google searches) receives only
+            the company name and the job title, the AI reads the public pages of the careers site,{' '}
+            <strong>none</strong> of your personal data. If you paste the form link yourself, we open it to check it.
+            The careers site we find is saved per company, without any user data.
           </li>
           <li>
             <strong>Sending of service emails:</strong> Google (Gmail) — the email address and the content of the

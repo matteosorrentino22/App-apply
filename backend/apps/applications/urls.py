@@ -2,6 +2,8 @@ from django.urls import path
 
 from .views import (
     ApplicationAnswersView,
+    ApplicationByHandView,
+    ApplicationFormLinkView,
     ApplicationCancelView,
     ApplicationQuestionsView,
     ApplicationRetryView,
@@ -25,4 +27,7 @@ urlpatterns = [
     path("jobs/<int:pk>/application/send/", ApplicationSendView.as_view(), name="job-application-send"),
     path("jobs/<int:pk>/application/cancel/", ApplicationCancelView.as_view(), name="job-application-cancel"),
     path("jobs/<int:pk>/application/retry/", ApplicationRetryView.as_view(), name="job-application-retry"),
+    # Sprint 92: link al modulo incollato dall'utente e "La faccio a mano".
+    path("jobs/<int:pk>/application/form-link/", ApplicationFormLinkView.as_view(), name="job-application-form-link"),
+    path("jobs/<int:pk>/application/by-hand/", ApplicationByHandView.as_view(), name="job-application-by-hand"),
 ]

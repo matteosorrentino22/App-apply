@@ -11,6 +11,8 @@ import { test, expect } from '@playwright/test'
 // vuoto), quindi sono "Da fare a mano"; le schermate dell'agente si provano
 // con stati finti (`set_e2e_application`): nessun browser, nessuna AI,
 // nessun invio reale.
+// Sprint 92: le schermate della ricerca del link al modulo si provano allo
+// stesso modo (stati finti, nessuna ricerca Google né sito reale).
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const BACKEND_DIR = path.resolve(__dirname, '../../backend')
@@ -243,4 +245,52 @@ test('Executive: schermate della compilazione automatica (stati finti)', async (
   await expect(page.getByTestId('application-send')).toBeVisible()
   await page.getByTestId('action-bar').getByRole('button', { name: 'Annulla' }).click()
   await expect(page.getByTestId('application-status')).toHaveText('Da fare a mano')
+})
+
+test('Executive: link al modulo dell’azienda (stati finti)', async ({ page, request, baseURL }) => {
+  test.setTimeout(120000)
+  const email = await loginSeeded(page, request, baseURL, 'executive')
+  python(['set_e2e_application', email, 'Backend Developer', '--status=link_searching'])
+  python(['set_e2e_application', email, 'Project Manager', '--status=needs_link'])
+  python(['set_e2e_application', email, 'Head of Operations', '--status=manual_account'])
+  python(['set_e2e_application', email, 'Data Analyst', '--status=link_found'])
+
+  // Lista: motivo sotto il titolo, bollino Automatica solo col modulo trovato.
+  await page.goto('/applications')
+  const card = (title) => page.getByTestId('application-card').filter({ hasText: title })
+  await expect(card('Backend Developer')).toContainText('cerchiamo il modulo')
+  await expect(card('Project Manager')).toContainText('Serve il link')
+  await expect(card('Project Manager')).toContainText('modulo non trovato')
+  await expect(card('Head of Operations')).toContainText('il portale chiede un account')
+  await expect(card('Data Analyst').getByTestId('automatic-badge')).toHaveText('Automatica')
+  await expect(card('Head of Operations').getByTestId('automatic-badge')).toHaveCount(0)
+
+  // In ricerca: primo passo "Modulo sul sito dell'azienda".
+  await card('Backend Developer').getByRole('link', { name: 'Backend Developer' }).click()
+  await expect(page.getByTestId('action-form-link')).toContainText('Modulo sul sito dell’azienda')
+  await expect(page.getByTestId('form-link-searching')).toBeVisible()
+
+  // Modulo trovato: sistema e sito, bollino nel titolo.
+  await page.goto('/applications')
+  await card('Data Analyst').getByRole('link', { name: 'Data Analyst' }).click()
+  await expect(page.getByTestId('action-form-link')).toContainText('Modulo trovato')
+  await expect(page.getByTestId('form-link-found')).toContainText('Recruitee')
+  await expect(page.getByTestId('automatic-badge')).toBeVisible()
+
+  // Da fare a mano con account: motivo e link diretto al modulo.
+  await page.goto('/applications')
+  await card('Head of Operations').getByRole('link', { name: 'Head of Operations' }).click()
+  await expect(page.getByTestId('application-manual-reason')).toContainText('(Workday) chiede di creare un account')
+  await expect(page.getByTestId('open-company-form')).toBeVisible()
+
+  // Serve il link: errore per un link di LinkedIn, poi "La faccio a mano".
+  await page.goto('/applications')
+  await card('Project Manager').getByRole('link', { name: 'Project Manager' }).click()
+  await expect(page.getByTestId('application-status')).toHaveText('Serve il link')
+  await page.getByTestId('form-link-input').fill('https://www.linkedin.com/jobs/view/123')
+  await page.getByRole('button', { name: 'Usa questo link' }).click()
+  await expect(page.getByTestId('application-needs-link')).toContainText('È un link di LinkedIn')
+  await page.getByRole('button', { name: 'La faccio a mano' }).click()
+  await expect(page.getByTestId('application-status')).toHaveText('Da fare a mano')
+  await expect(page.getByTestId('application-manual-reason')).toContainText('hai scelto di farla a mano')
 })

@@ -18,18 +18,18 @@ from apps.jobs.models import Job
 from apps.profiles.models import Education, Experience, Profile
 
 from . import services
-from .form_link import extract_form_url
 from .models import ApplicationAnswers, JobApplication
 from .netguard import is_public_url
 from .package import years_of_experience
 from .tests import ANSWERS, _job, _user
 
-# Sprint 91 (SPEC-DELTA A32, A34b): agente delle candidature. I test usano
+# Sprint 91 (SPEC-DELTA A32, A34b): agente delle candidature (la lettura del
+# link da LinkedIn, tolta nello Sprint 92, non ha più test). I test usano
 # solo moduli finti serviti in locale (cartella test_forms/) e un'AI
 # simulata: **mai** candidature reali.
 
 Status = JobApplication.Status
-FORM_URL = "https://boards.example-ats.com/acme/jobs/1"
+FORM_URL = "https://boards.example-ats.example/acme/jobs/1"
 
 
 def _ready_application(user, job=None, form_url=FORM_URL):
@@ -38,7 +38,7 @@ def _ready_application(user, job=None, form_url=FORM_URL):
     ApplicationAnswers.objects.update_or_create(user=user, defaults=ANSWERS)
     CVDocument.objects.create(job=job, user=user, html_source="", generation_type="manual", content_json={"summary": "PM"},
                               page_count=1, pdf_file=ContentFile(b"%PDF-1.4 test", name="cv.pdf"))
-    return JobApplication.objects.create(user=user, job=job, status=Status.TO_COMPLETE, form_url=form_url, form_host="boards.example-ats.com")
+    return JobApplication.objects.create(user=user, job=job, status=Status.TO_COMPLETE, form_url=form_url, form_host="boards.example-ats.example")
 
 
 class NetGuardTests(TestCase):
@@ -48,41 +48,6 @@ class NetGuardTests(TestCase):
                     "http://93.184.216.34:6379/", "http://user:pw@93.184.216.34/", "http://192.168.1.10/"):
             self.assertFalse(is_public_url(url), url)
         self.assertTrue(is_public_url("https://93.184.216.34/apply"))
-
-
-class FormLinkTests(TestCase):
-    def test_reads_the_external_apply_link(self):
-        page = ('<code id="applyUrl" style="display: none"><!--"https://www.linkedin.com/jobs/view/externalApply/1?url='
-                'https%3A%2F%2F93.184.216.34%2Facme%2Fjobs%2F1%3Fsource%3Dlinkedin&amp;urlHash=x"--></code>')
-        self.assertEqual(extract_form_url(page), "https://93.184.216.34/acme/jobs/1?source=linkedin")
-
-    def test_rejects_linkedin_private_or_missing_links(self):
-        for target in ("https%3A%2F%2Fwww.linkedin.com%2Fjobs%2Fview%2F1", "http%3A%2F%2F10.0.0.1%2Fapply"):
-            page = f'<code id="applyUrl"><!--"https://www.linkedin.com/jobs/view/externalApply/1?url={target}"--></code>'
-            self.assertIsNone(extract_form_url(page))
-        self.assertIsNone(extract_form_url("<html>Easy Apply</html>"))
-
-    def test_creation_reads_the_link_only_for_external_jobs(self):
-        user = _user("link91@example.com")
-        self.client.force_login(user)
-        external, unknown = _job(user, "x1", apply_type="external"), _job(user, "x2")
-        with patch("apps.applications.services._read_form_link", return_value=FORM_URL) as read:
-            created, _ = services.create_application(user, external)
-            other, _ = services.create_application(user, unknown)
-        read.assert_called_once()
-        self.assertEqual((created.status, created.form_url, created.form_host), (Status.TO_COMPLETE, FORM_URL, "boards.example-ats.com"))
-        self.assertEqual((other.status, other.reason), (Status.MANUAL_REQUIRED, "not_external"))
-
-    def test_failed_reading_is_manual_and_retry_reads_again(self):
-        user = _user("link91b@example.com")
-        job = _job(user, apply_type="external")
-        with patch("apps.applications.services._read_form_link", return_value=None):
-            application, _ = services.create_application(user, job)
-        self.assertEqual((application.status, application.reason), (Status.MANUAL_REQUIRED, "no_form_link"))
-        with patch("apps.applications.services._read_form_link", return_value=FORM_URL):
-            services.retry(application)
-        application.refresh_from_db()
-        self.assertEqual((application.status, application.form_url), (Status.TO_COMPLETE, FORM_URL))
 
 
 class QueueTests(APITestCase):
@@ -101,7 +66,7 @@ class QueueTests(APITestCase):
         self.assertEqual((application.status, application.run_date), (Status.QUEUED, timezone.localdate()))
         delay.assert_called_once_with(application.pk)
         data = self.client.get(f"/api/jobs/{job.pk}/application/").data
-        self.assertEqual(([a["key"] for a in data["actions"]], data["pending_actions"], data["uses_agent"]), (["answers", "cv", "agent"], 0, True))
+        self.assertEqual(([a["key"] for a in data["actions"]], data["pending_actions"], data["uses_agent"]), (["form_link", "answers", "cv", "agent"], 0, True))
 
     @override_settings(APPLY_DAILY_LIMIT=2)
     def test_over_the_daily_limit_waits_for_the_next_days(self):

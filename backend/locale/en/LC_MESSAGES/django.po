@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: App-apply\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-07 11:18+0100\n"
+"POT-Creation-Date: 2026-12-08 12:07+0100\n"
 "PO-Revision-Date: 2026-11-14 17:00+0100\n"
 "Last-Translator: App-apply\n"
 "Language-Team: English\n"
@@ -293,6 +293,27 @@ msgid "Le candidature sono incluse nel piano Executive."
 msgstr "Applications are included in the Executive plan."
 
 #: apps/applications/services.py
+msgid "Adesso non puoi cambiare il link di questa candidatura."
+msgstr "You cannot change the link of this application right now."
+
+#: apps/applications/services.py
+msgid ""
+"È un link di LinkedIn: serve la pagina del modulo sul sito dell'azienda."
+msgstr ""
+"This is a LinkedIn link: we need the form page on the company's website."
+
+#: apps/applications/services.py
+msgid ""
+"Il link non è valido: copia l'indirizzo completo della pagina del modulo "
+"(https://…)."
+msgstr ""
+"The link is not valid: copy the full address of the form page (https://…)."
+
+#: apps/applications/services.py
+msgid "Questa candidatura non sta aspettando un link."
+msgstr "This application is not waiting for a link."
+
+#: apps/applications/services.py
 msgid "La candidatura non sta aspettando risposte."
 msgstr "The application is not waiting for answers."
 
@@ -328,7 +349,8 @@ msgstr "Answers needed"
 #, python-format
 msgid ""
 "Servono %(count)s risposte per la candidatura a %(company)s · %(title)s."
-msgstr "%(count)s answers needed for your application to %(company)s · %(title)s."
+msgstr ""
+"%(count)s answers needed for your application to %(company)s · %(title)s."
 
 #: apps/applications/tasks.py
 msgid "Candidatura pronta"
@@ -357,7 +379,9 @@ msgstr "Application to complete by hand"
 msgid ""
 "La candidatura a %(company)s va completata a mano: trovi tutto pronto "
 "nell'app."
-msgstr "Your application to %(company)s has to be completed by hand: everything is ready in the app."
+msgstr ""
+"Your application to %(company)s has to be completed by hand: everything is "
+"ready in the app."
 
 #: apps/applications/tasks.py
 msgid "Candidatura non riuscita"
@@ -367,6 +391,33 @@ msgstr "Application failed"
 #, python-format
 msgid "La candidatura a %(company)s non è riuscita: puoi riprovare dall'app."
 msgstr "Your application to %(company)s failed: you can retry from the app."
+
+#: apps/applications/tasks.py
+msgid "Serve il link"
+msgstr "Link needed"
+
+#: apps/applications/tasks.py
+#, python-format
+msgid "Serve il link al modulo per la candidatura a %(company)s · %(title)s."
+msgstr ""
+"We need the link to the form for your application to %(company)s · %(title)s."
+
+#: apps/applications/tasks.py
+#, python-format
+msgid "Candidatura a %(company)s da fare a mano: %(reason)s."
+msgstr "Application to %(company)s to complete by hand: %(reason)s."
+
+#: apps/applications/tasks.py
+msgid "il portale chiede un account"
+msgstr "the portal requires an account"
+
+#: apps/applications/tasks.py
+msgid "il modulo chiede una verifica anti-robot"
+msgstr "the form asks for a robot check"
+
+#: apps/applications/tasks.py
+msgid "il sito non permette l'accesso al nostro assistente"
+msgstr "the site does not let our assistant in"
 
 #: apps/applications/views.py
 msgid "L'invio è in corso: aspetta qualche minuto."

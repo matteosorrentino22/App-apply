@@ -93,7 +93,7 @@ Codice dello Sprint 91: `pages/applications/AgentViews.jsx` (`AgentProgress`, `Q
 | `risposte-standard` | Questionario delle risposte standard con dati sensibili solo su consenso | 90 |
 | `candidature-bloccata` | Sezione bloccata per Free e Pro con invito a Executive | 90 |
 
-### Sprint 92 — Link al modulo dell'azienda (**progettato**, da implementare)
+### Sprint 92 — Link al modulo dell'azienda (**implementato** nello Sprint 92)
 
 | Mockup | Cosa mostra | Sprint |
 |---|---|---|
@@ -103,6 +103,14 @@ Codice dello Sprint 91: `pages/applications/AgentViews.jsx` (`AgentProgress`, `Q
 | `candidatura-serve-link`, `candidatura-serve-link-errore`, `candidatura-controllo-link` | Modulo non trovato: guida, link incollato dall'utente, errore per i link di LinkedIn, controllo del link | 92 |
 | `candidatura-a-mano-link-diretto`, `candidatura-a-mano-pacchetto-azienda`, `candidatura-a-mano-motivi` | "Da fare a mano" con motivo e "Apri il modulo sul sito dell'azienda"; testi dei motivi | 92 |
 | `candidature-notifiche-link` | Notifiche "Serve il link" e "Da fare a mano" | 92 |
+
+**Differenze dell'implementazione dai mockup** (Sprint 92):
+- i passi della candidatura restano nella **card unica** con l'elenco numerato dello Sprint 91 (non card separate per passo); il passo "Modulo sul sito dell'azienda" / "Modulo trovato" / "Link del modulo" è il primo, con lo spinner durante la ricerca e il controllo;
+- nel **Da fare a mano** con link diretto (`candidatura-a-mano-link-diretto`) restano le azioni dell'invio a mano dello Sprint 90 (risposte standard, CV, cover letter, invio: "N di 4") invece dei tre passi del mockup (CV, "Invia dal sito dell'azienda", "Segna come inviata"); il pulsante **"Apri il modulo"** sta nel passo d'invio accanto a "Prepara l'invio", e "Segna come inviata" è il "Hai inviato la candidatura?" già esistente al ritorno nell'app;
+- con il motivo "Sito non raggiungibile" il pulsante apre la pagina del sito che ha bloccato l'assistente (etichetta "Apri il modulo sul sito dell'azienda"), non distingue "sito carriere" e "annuncio su LinkedIn" come in `candidatura-a-mano-motivi`; senza link apre l'annuncio su LinkedIn;
+- il bollino **Automatica** è uno span con i colori della scheda (`#2b2317` / `#f3e1b8`) e l'icona Zap di lucide, non un nuovo componente del design system;
+- in **Serve il link** l'errore dei link di LinkedIn si mostra subito nell'app (controllo anche lato server); per un link non valido c'è un secondo messaggio ("copia l'indirizzo completo… https://…") non disegnato nel mockup;
+- le notifiche (`candidature-notifiche-link`) hanno i testi del mockup; per i motivi senza testo breve resta la notifica generica "da fare a mano" dello Sprint 91.
 
 ## 5. Accesso, onboarding, legale
 | Mockup | Codice | Cosa cambia |

@@ -17,6 +17,11 @@ from .models import MAX_CUSTOM_ANSWERS, ApplicationAnswers, JobApplication
 
 Status = JobApplication.Status
 Reason = JobApplication.Reason
+LinkState = JobApplication.LinkState
+
+# Motivi per cui la candidatura resta a mano anche dopo "Annulla candidatura".
+MANUAL_SITE_REASONS = (Reason.LOGIN_REQUIRED, Reason.CAPTCHA, Reason.SITE_BLOCKED, Reason.USER_CHOICE)
+
 
 class ApplicationsNotAvailable(Exception):
     """Candidature solo per il piano Executive (A29)."""
@@ -32,9 +37,24 @@ def answers_for(user):
 
 
 def uses_agent(application):
-    """Candidature che l'agente può compilare: modulo esterno con un link
-    letto dalla pagina dell'annuncio (A34b)."""
-    return bool(application.form_url) and application.status != Status.MANUAL_REQUIRED
+    """Candidature che l'agente compila: modulo esterno trovato (dallo
+    Sprint 92 dalla ricerca del link o dal link dell'utente) senza account.
+    È il bollino "Automatica"."""
+    return (
+        bool(application.form_url)
+        and application.status not in (Status.MANUAL_REQUIRED, Status.NEEDS_LINK)
+        and application.link_state not in (LinkState.SEARCHING, LinkState.CHECKING)
+    )
+
+
+def agent_route(application):
+    """Candidature esterne che passano dalla ricerca del link e dall'agente
+    (anche mentre il modulo si cerca)."""
+    return (
+        uses_agent(application)
+        or application.link_state in (LinkState.SEARCHING, LinkState.CHECKING)
+        or application.status in (Status.QUEUED, Status.RUNNING, Status.NEEDS_INPUT, Status.READY, Status.SUBMITTING)
+    )
 
 
 def actions(application, answers=None):
@@ -49,9 +69,12 @@ def actions(application, answers=None):
         {"key": "answers", "done": bool(answers and answers.is_complete)},
         {"key": "cv", "done": has_cv and not cv_generating, "generating": cv_generating},
     ]
-    if uses_agent(application) or application.status in (Status.QUEUED, Status.RUNNING, Status.NEEDS_INPUT, Status.READY, Status.SUBMITTING):
+    if agent_route(application):
         # Sprint 91: la cover letter si chiede solo se il modulo la vuole
-        # (domanda dell'agente); l'ultima azione è la compilazione.
+        # (domanda dell'agente); l'ultima azione è la compilazione. Sprint 92:
+        # primo passo "Modulo sul sito dell'azienda" (cercato o in controllo).
+        searching = application.link_state in (LinkState.SEARCHING, LinkState.CHECKING)
+        items.insert(0, {"key": "form_link", "done": not searching, "generating": searching, "state": application.link_state})
         items.append({"key": "agent", "done": sent, "status": application.status})
     else:
         items.append({"key": "cover_letter", "done": has_cover or application.cover_letter_skipped, "skipped": application.cover_letter_skipped and not has_cover})
@@ -64,6 +87,9 @@ def pending_count(action_list, application=None):
     al lavoro non contano: vanno avanti da soli). Con "Servono risposte"
     conta ogni domanda, con "Pronta da inviare" la conferma."""
     count = 0
+    if application is not None and application.status == Status.NEEDS_LINK:
+        # Sprint 92: incollare il link (o "La faccio a mano") è l'azione.
+        return 1
     for action in action_list:
         if action["done"] or action.get("generating"):
             continue
@@ -86,20 +112,11 @@ def manual_reason(application):
     return "no_agent"
 
 
-def _read_form_link(job):
-    """Link al modulo dalla pagina pubblica dell'annuncio (A34b): solo per
-    i job con candidatura esterna, una pagina per candidatura."""
-    from .form_link import fetch_form_url
-
-    return fetch_form_url(job.apply_url)
-
-
 def create_application(user, job):
     """Swipe a destra o "Candidati" (A30). Se la candidatura esiste già la
     restituisce (doppio tocco). Gli Easy Apply sono subito "Da fare a mano";
-    per le candidature esterne si legge il link al modulo (Sprint 91): se
-    la lettura fallisce la candidatura è "Da fare a mano" con il link
-    LinkedIn."""
+    per le candidature esterne parte in background la ricerca del link al
+    modulo (Sprint 92, A35), in parallelo alla generazione del CV."""
     ensure_available(user)
     with transaction.atomic():
         Job.objects.select_for_update().get(pk=job.pk)
@@ -119,32 +136,82 @@ def create_application(user, job):
             user=user, job=job, status=status, reason=reason,
             submitted_at=job.date_application_done if status == Status.SUBMITTED else None,
         )
-    if status == Status.TO_COMPLETE:
-        # Fuori dalla transazione: la richiesta a LinkedIn dura fino a 15 s.
-        _attach_form_link(application)
-        maybe_start(application)
+        if status == Status.TO_COMPLETE:
+            start_link_search(application)
     return application, True
 
 
-def _attach_form_link(application):
+def start_link_search(application, user_url=""):
+    """Ricerca del link (o controllo del link dell'utente) nel worker-apply.
+    Con la ricerca spenta la candidatura va subito in "Serve il link"."""
     from urllib.parse import urlsplit
 
-    url = _read_form_link(application.job)
-    if url:
-        host = (urlsplit(url).hostname or "").lower()
-        application.form_url = url
-        application.form_host = host[:255]
-        application.reason = ""
-        fields = ["form_url", "form_host", "reason", "updated_at"]
-        if application.status == Status.MANUAL_REQUIRED:
-            application.status = Status.TO_COMPLETE
-            fields.append("status")
-        application.save(update_fields=fields)
-        return True
+    application.reason = ""
+    application.link_requested_at = timezone.now()
+    application.dispatched_at = None
+    if user_url:
+        application.form_url = user_url
+        application.form_host = (urlsplit(user_url).hostname or "").lower()[:255]
+        application.form_system = ""
+        application.status = Status.TO_COMPLETE
+        application.link_state = LinkState.CHECKING
+    elif not settings.LINK_SEARCH_ENABLED:
+        application.status = Status.NEEDS_LINK
+        application.link_state = LinkState.DONE
+    else:
+        application.form_url = application.form_host = application.form_system = ""
+        application.status = Status.TO_COMPLETE
+        application.link_state = LinkState.SEARCHING
+    application.save()
+    if application.link_state != LinkState.DONE:
+        transaction.on_commit(lambda: dispatch_link_search(application.pk))
+    return application
+
+
+def dispatch_link_search(application_id):
+    from .tasks import find_form_link
+
+    if not JobApplication.objects.filter(pk=application_id, link_state__in=(LinkState.SEARCHING, LinkState.CHECKING)).exists():
+        return False
+    JobApplication.objects.filter(pk=application_id).update(dispatched_at=timezone.now())
+    try:
+        find_form_link.delay(application_id)
+    except Exception:
+        # Coda non raggiungibile: la riprende il task periodico.
+        JobApplication.objects.filter(pk=application_id).update(dispatched_at=None)
+        return False
+    return True
+
+
+def set_form_link(application, url):
+    """"Usa questo link" (`candidatura-serve-link`): link pubblico e non di
+    LinkedIn; l'agente lo controlla e lo classifica."""
+    from .form_link import is_linkedin_url, valid_form_url
+
+    url = (url or "").strip()
+    if application.status not in (Status.NEEDS_LINK, Status.MANUAL_REQUIRED, Status.TO_COMPLETE) or application.link_state in (
+        LinkState.SEARCHING, LinkState.CHECKING,
+    ) or application.job.apply_type == Job.ApplyType.EASY_APPLY:
+        raise ValueError(_("Adesso non puoi cambiare il link di questa candidatura."))
+    if is_linkedin_url(url):
+        raise InvalidFormLink(_("È un link di LinkedIn: serve la pagina del modulo sul sito dell'azienda."))
+    if not valid_form_url(url):
+        raise InvalidFormLink(_("Il link non è valido: copia l'indirizzo completo della pagina del modulo (https://…)."))
+    return start_link_search(application, user_url=url)
+
+
+def do_it_by_hand(application):
+    """"La faccio a mano" da "Serve il link"."""
+    if application.status != Status.NEEDS_LINK:
+        raise ValueError(_("Questa candidatura non sta aspettando un link."))
     application.status = Status.MANUAL_REQUIRED
-    application.reason = Reason.NO_FORM_LINK
+    application.reason = Reason.USER_CHOICE
     application.save(update_fields=["status", "reason", "updated_at"])
-    return False
+    return application
+
+
+class InvalidFormLink(ValueError):
+    """Link incollato non accettato (errore sotto il campo)."""
 
 
 def agent_prerequisites_met(application):
@@ -153,6 +220,7 @@ def agent_prerequisites_met(application):
     return (
         application.status == Status.TO_COMPLETE
         and bool(application.form_url)
+        and application.link_state not in (LinkState.SEARCHING, LinkState.CHECKING)
         and bool(answers and answers.is_complete)
         and job.cv_documents.exists()
         and not job.cv_generation_active
@@ -297,13 +365,12 @@ def cancel_agent(application):
 
 def retry(application):
     """"Riprova": una candidatura non riuscita torna in coda; una senza link
-    al modulo rilegge la pagina dell'annuncio."""
+    al modulo (Sprint 91) rifà la ricerca del link (Sprint 92)."""
     if application.status == Status.FAILED:
         return enqueue(application)
     if application.status == Status.MANUAL_REQUIRED and application.reason == Reason.NO_FORM_LINK:
-        if _attach_form_link(application):
-            maybe_start(application)
-        return application
+        with transaction.atomic():
+            return start_link_search(application)
     raise ValueError(_("Questa candidatura non si può riprovare."))
 
 
@@ -363,8 +430,12 @@ def on_application_undone(job):
     if application.origin == JobApplication.Origin.MANUAL_MARK:
         application.delete()
         return
-    if application.form_url:
+    if application.reason in MANUAL_SITE_REASONS:
+        application.status = Status.MANUAL_REQUIRED
+    elif application.form_url:
         application.status, application.reason = Status.TO_COMPLETE, ""
+    elif job.apply_type == Job.ApplyType.EXTERNAL and application.link_state == LinkState.DONE:
+        application.status, application.reason = Status.NEEDS_LINK, ""
     elif job.apply_type == Job.ApplyType.EASY_APPLY:
         application.status, application.reason = Status.MANUAL_REQUIRED, Reason.EASY_APPLY
     else:

@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils.translation import gettext as _
 from rest_framework import status
@@ -9,7 +10,13 @@ from apps.jobs.models import Job
 
 from . import services
 from .models import ApplicationAnswers, JobApplication
-from .serializers import AnswerQuestionsSerializer, ApplicationAnswersSerializer, JobApplicationSerializer, OutcomeSerializer
+from .serializers import (
+    AnswerQuestionsSerializer,
+    ApplicationAnswersSerializer,
+    FormLinkSerializer,
+    JobApplicationSerializer,
+    OutcomeSerializer,
+)
 
 # Sprint 90 (SPEC-DELTA A29–A33): API delle candidature, solo Executive (403
 # `executive_required` per gli altri piani). Permessi di default (login e
@@ -166,6 +173,8 @@ class _AgentActionView(APIView):
         application = get_object_or_404(JobApplication.objects.select_related("job", "user"), job__pk=pk, user=request.user)
         try:
             application = self.action(request, application)
+        except services.InvalidFormLink as exc:
+            return Response({"url": [str(exc)]}, status=status.HTTP_400_BAD_REQUEST)
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
         application.refresh_from_db()
@@ -199,3 +208,26 @@ class ApplicationCancelView(_AgentActionView):
 class ApplicationRetryView(_AgentActionView):
     def action(self, request, application):
         return services.retry(application)
+
+
+
+class ApplicationFormLinkView(_AgentActionView):
+    """Sprint 92 (`candidatura-serve-link`): "Usa questo link". 400 con
+    l'errore sotto il campo per i link di LinkedIn o non validi."""
+
+    def post(self, request, pk):
+        params = FormLinkSerializer(data=request.data)
+        params.is_valid(raise_exception=True)
+        self._url = params.validated_data["url"]
+        return super().post(request, pk)
+
+    def action(self, request, application):
+        with transaction.atomic():
+            return services.set_form_link(application, self._url)
+
+
+class ApplicationByHandView(_AgentActionView):
+    """Sprint 92: "La faccio a mano" da "Serve il link"."""
+
+    def action(self, request, application):
+        return services.do_it_by_hand(application)

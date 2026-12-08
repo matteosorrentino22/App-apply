@@ -14,7 +14,8 @@ import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { FilterPill } from '@/components/ui/pill'
 import { Spinner } from '@/components/ui/spinner'
-import { FILTERS, STATUS_BADGE, agentWorking, isSent } from './applicationStatus'
+import { FILTERS, STATUS_BADGE, agentWorking, isSent, linkSearching } from './applicationStatus'
+import { AutomaticBadge } from './LinkViews'
 
 // Sezione Candidature (Sprint 90–91, SPEC-DELTA A29–A32, mockup
 // `candidature-lista`; per Free e Pro `candidature-bloccata`). In cima le
@@ -65,6 +66,10 @@ function cardHint(application, t, lang) {
       : t('applications.hintRunning')
   }
   if (application.status === 'submitting') return t('applications.hintSubmitting')
+  // Sprint 92: ricerca del link al modulo.
+  if (application.status === 'needs_link') return t('applications.hintNeedsLink')
+  if (application.link_state === 'searching') return t('applications.hintSearchingForm')
+  if (application.link_state === 'checking') return t('applications.hintCheckingLink')
   if (application.status === 'needs_input') return t('applications.hintNeedsInput')
   if (application.status === 'ready_to_submit') return t('applications.hintReadyToSubmit')
   if (application.status === 'failed') return t('applications.hintFailed')
@@ -86,9 +91,12 @@ function ApplicationCard({ application, onRemove }) {
         data-testid="application-card"
       >
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <Badge variant={STATUS_BADGE[application.status]} className="font-bold">
-            {t(`applications.status_${application.status}`)}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge variant={STATUS_BADGE[application.status]} className="font-bold">
+              {t(`applications.status_${application.status}`)}
+            </Badge>
+            {application.automatic && !isSent(application) ? <AutomaticBadge /> : null}
+          </div>
           <Link
             to={`/applications/${job.id}`}
             data-card-link
@@ -137,7 +145,7 @@ function ExecutiveView() {
   // ricarica ogni 10 secondi.
   const generating = Boolean(
     data?.applications.some(
-      (item) => item.actions.some((action) => action.generating) || (agentWorking(item) && !item.starts_later),
+      (item) => item.actions.some((action) => action.generating) || (agentWorking(item) && !item.starts_later) || linkSearching(item),
     ),
   )
   useEffect(() => {

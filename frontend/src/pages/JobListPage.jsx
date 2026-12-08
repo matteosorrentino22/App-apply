@@ -386,7 +386,14 @@ export default function JobListPage() {
       }
       const pending = application.pending_actions
       const actions = pending === 1 ? t('applications.actionsTodoOne') : t('applications.actionsTodoMany').replace('{count}', pending)
-      showToast(pending ? t('applications.addedToast').replace('{actions}', actions) : t('applications.addedToastDone'), {
+      // Sprint 92: per i job esterni parte la ricerca del modulo dell'azienda.
+      const text =
+        application.link_state === 'searching'
+          ? t('applications.addedToastSearching')
+          : pending
+            ? t('applications.addedToast').replace('{actions}', actions)
+            : t('applications.addedToastDone')
+      showToast(text, {
         action: {
           label: t('jobs.undo'),
           onClick: () => deleteApplication(job.id).catch(() => showToast(t('common.genericError'))),

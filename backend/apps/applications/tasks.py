@@ -6,6 +6,7 @@
 import logging
 import threading
 from datetime import timedelta
+from urllib.parse import urlsplit
 
 from celery import shared_task
 from django.conf import settings
@@ -38,6 +39,16 @@ NOTIFICATIONS = {
     "submitted": (gettext_lazy("Candidatura inviata"), gettext_lazy("Candidatura inviata a %(company)s.")),
     "manual": (gettext_lazy("Candidatura da fare a mano"), gettext_lazy("La candidatura a %(company)s va completata a mano: trovi tutto pronto nell'app.")),
     "failed": (gettext_lazy("Candidatura non riuscita"), gettext_lazy("La candidatura a %(company)s non è riuscita: puoi riprovare dall'app.")),
+    # Sprint 92 (A35, `candidature-notifiche-link`): solo quando serve
+    # un'azione dell'utente.
+    "needs_link": (gettext_lazy("Serve il link"), gettext_lazy("Serve il link al modulo per la candidatura a %(company)s · %(title)s.")),
+    "manual_reason": (gettext_lazy("Candidatura da fare a mano"), gettext_lazy("Candidatura a %(company)s da fare a mano: %(reason)s.")),
+}
+# Motivo breve nelle notifiche "da fare a mano" (Sprint 92).
+SHORT_REASONS = {
+    Reason.LOGIN_REQUIRED: gettext_lazy("il portale chiede un account"),
+    Reason.CAPTCHA: gettext_lazy("il modulo chiede una verifica anti-robot"),
+    Reason.SITE_BLOCKED: gettext_lazy("il sito non permette l'accesso al nostro assistente"),
 }
 
 
@@ -58,13 +69,16 @@ def notify(application, kind):
     user = application.user
     if not user.notifications_enabled:
         return
+    if kind == "manual" and application.reason in SHORT_REASONS:
+        kind = "manual_reason"
     title, body = NOTIFICATIONS[kind]
-    values = {
-        "count": len(application.pending_questions or []) or 1,
-        "company": application.job.company or application.job.title,
-        "title": application.job.title,
-    }
     with translation.override(user.interface_language):
+        values = {
+            "count": len(application.pending_questions or []) or 1,
+            "company": application.job.company or application.job.title,
+            "title": application.job.title,
+            "reason": str(SHORT_REASONS.get(application.reason, "")),
+        }
         payload = {"title": str(title), "body": str(body) % values, "url": f"/applications/{application.job_id}"}
     try:
         _send_to_all_subscriptions(user, payload)
@@ -310,6 +324,147 @@ def _submit(application):
     return result
 
 
+# --- Sprint 92: ricerca del link al modulo ---------------------------------
+
+LinkState = JobApplication.LinkState
+OUTCOME_REASONS = {"account": Reason.LOGIN_REQUIRED, "captcha": Reason.CAPTCHA, "blocked": Reason.SITE_BLOCKED}
+
+
+@shared_task(bind=True)
+def find_form_link(self, application_id):
+    """Cerca il link al modulo (o controlla quello incollato dall'utente) nel
+    worker-apply, con lo stesso controllo della memoria della compilazione."""
+    application = JobApplication.objects.filter(pk=application_id).select_related("job", "user").first()
+    if application is None or application.link_state not in (LinkState.SEARCHING, LinkState.CHECKING):
+        return None
+    free = free_memory_mb()
+    if free is not None and free < settings.APPLY_MIN_FREE_MEMORY_MB:
+        waited = timezone.now() - (application.link_requested_at or timezone.now())
+        if waited > timedelta(hours=settings.APPLY_QUEUE_MAX_WAIT_HOURS):
+            _link_not_found(application, "memoria insufficiente per 24 ore")
+            return "server_busy"
+        JobApplication.objects.filter(pk=application_id).update(dispatched_at=timezone.now())
+        self.apply_async(args=[application_id], countdown=MEMORY_RETRY_SECONDS)
+        return "waiting_memory"
+    return _search_link(application)
+
+
+def _site_for(job):
+    from .link_finder import CareerSite
+    from .models import CompanyCareerSite, company_key
+
+    entry = CompanyCareerSite.objects.filter(company_key=company_key(job.company)).first()
+    if entry is None or not entry.is_fresh() or not (entry.careers_url or entry.ats_url):
+        return entry, CareerSite()
+    return entry, CareerSite(careers_url=entry.careers_url, ats=entry.ats, ats_url=entry.ats_url, origin="fixed" if entry.fixed else "cache")
+
+
+def _save_site(job, entry, site, result, user_link):
+    from .browser import ats_name
+    from .models import CompanyCareerSite, company_key
+
+    if entry is not None and entry.fixed:
+        return
+    now = timezone.now()
+    if user_link:
+        # Il dominio di un link dell'utente che porta a un modulo valido
+        # aggiorna la cache dell'azienda.
+        if result.outcome != "form":
+            return
+        parts = urlsplit(result.url)
+        host = (parts.hostname or "").lower()
+        values = {"source": CompanyCareerSite.Source.USER_LINK, "checked_at": now, "company": job.company[:255]}
+        if ats_name(host):
+            values.update(ats=ats_name(host), ats_url=f"{parts.scheme}://{host}/")
+        else:
+            values.update(careers_url=f"{parts.scheme}://{host}/", ats="", ats_url="")
+    elif site.changed or (entry is None and result.google_queries):
+        values = {"source": CompanyCareerSite.Source.SEARCH, "checked_at": now, "company": job.company[:255],
+                  "careers_url": site.careers_url[:1000], "ats": site.ats[:60], "ats_url": site.ats_url[:1000]}
+    else:
+        return
+    CompanyCareerSite.objects.update_or_create(company_key=company_key(job.company), defaults=values)
+
+
+def _search_link(application):
+    from .link_finder import JobInfo, LinkFinder, google_allowed
+    from .models import FormLinkSearch
+
+    job = application.job
+    user_link = application.link_state == LinkState.CHECKING
+    entry, site = _site_for(job)
+    finder = LinkFinder(
+        JobInfo(company=job.company, title=job.title, location=job.location, description=job.description),
+        site=site, google=(not user_link) and google_allowed(), user_id=application.user_id,
+    )
+    result = finder.find(user_url=application.form_url if user_link else "")
+    seconds = finder.seconds()
+    _save_site(job, entry, site, result, user_link)
+
+    application = JobApplication.objects.filter(pk=application.pk).select_related("job", "user").first()
+    search = FormLinkSearch.objects.create(
+        application=application, company=job.company[:255], outcome=result.outcome, strategy=result.strategy,
+        careers_from=site.origin, confidence=result.confidence, system=result.system[:60],
+        form_host=(urlsplit(result.url).hostname or "")[:255],
+        steps=min(result.steps, 32000), seconds=seconds, google_queries=result.google_queries,
+        apify_cost=result.apify_cost, ai_cost=result.ai_cost, note=result.note[:300],
+    )
+    if application is None or application.link_state not in (LinkState.SEARCHING, LinkState.CHECKING):
+        # Candidatura rimossa o segnata a mano nel frattempo.
+        return "superseded"
+    if result.outcome == "form":
+        _apply_link_result(application, result, Status.TO_COMPLETE, "")
+        from .services import maybe_start
+
+        maybe_start(application)
+    elif result.outcome in OUTCOME_REASONS:
+        _apply_link_result(application, result, Status.MANUAL_REQUIRED, OUTCOME_REASONS[result.outcome])
+        notify(application, "manual")
+    elif user_link and result.outcome == "error":
+        # Il link dell'utente non si è potuto controllare: lo si prova a
+        # compilare lo stesso (la compilazione passa a mano se non riesce).
+        _apply_link_result(application, result, Status.TO_COMPLETE, "", url=application.form_url)
+        from .services import maybe_start
+
+        maybe_start(application)
+    else:
+        _link_not_found(application, result.note)
+    _log_link(application, search)
+    return result.outcome
+
+
+def _apply_link_result(application, result, status, reason, url=None):
+    url = url or result.url or application.form_url
+    application.form_url = url[:2000]
+    application.form_host = (urlsplit(url).hostname or "").lower()[:255]
+    application.form_system = result.system[:60]
+    application.status = status
+    application.reason = reason
+    application.link_state = LinkState.DONE
+    application.error = result.note[:500]
+    application.save()
+
+
+def _link_not_found(application, note):
+    application.status = Status.NEEDS_LINK
+    application.reason = ""
+    application.form_url = application.form_host = application.form_system = ""
+    application.link_state = LinkState.DONE
+    application.error = (note or "")[:500]
+    application.save()
+    notify(application, "needs_link")
+
+
+def _log_link(application, search):
+    now = timezone.now()
+    RunLog.objects.create(
+        task_type=RunLog.TaskType.JOB_APPLICATION, user=application.user, job=application.job,
+        status=RunLog.Status.SUCCESS if search.outcome == "form" else RunLog.Status.FAILURE,
+        message=f"link al modulo: {search.outcome} {search.strategy}".strip()[:1000],
+        started_at=application.link_requested_at or now, finished_at=now,
+    )
+
+
 @shared_task
 def dispatch_queued_applications():
     """Ogni 15 minuti (worker normale): manda al worker-apply le candidature
@@ -323,6 +478,13 @@ def dispatch_queued_applications():
     for application in queued:
         if application.dispatched_at is None or now - application.dispatched_at > LOST_DISPATCH_AFTER:
             sent += int(dispatch(application.pk))
+    # Sprint 92: ricerche del link il cui task si è perso.
+    from .services import dispatch_link_search
+
+    searching = JobApplication.objects.filter(link_state__in=(LinkState.SEARCHING, LinkState.CHECKING))
+    for application in searching:
+        if application.dispatched_at is None or now - application.dispatched_at > LOST_DISPATCH_AFTER:
+            sent += int(dispatch_link_search(application.pk))
     # Rete di sicurezza per l'avvio automatico (CV finito dopo il segnale).
     from .services import maybe_start
 

@@ -1,6 +1,6 @@
 # Sprint 92 — Link al modulo dell'azienda
 
-> **Periodo:** 2026-12-08 · **Branch:** `sprint-92-link-modulo` (da `main` al commit 2bfeb49, dopo il rilascio dello Sprint 91) · **Stato:** da implementare.
+> **Periodo:** 2026-12-08 · **Branch:** `sprint-92-link-modulo` (da `main` al commit 2bfeb49, dopo il rilascio dello Sprint 91) · **Stato:** implementato sul branch, **non rilasciato** (merge e deploy dopo l'OK del committente).
 
 ## Input
 Lo Sprint 91 legge il link al modulo dalla pagina pubblica dell'annuncio su LinkedIn, che però non lo contiene: in produzione tutte le candidature diventano "Da fare a mano". Due prove sul VPS (2026-12-07/08, script in `/tmp`, niente codice dell'app) hanno misurato un'alternativa su 50 annunci reali:
@@ -133,3 +133,51 @@ Nessuna notifica quando la candidatura sarà automatica: lo si vede dal bollino,
 4. **Durata della cache per azienda** (proposta: 30 giorni) e **gestione della lista fissa** dei grandi portali in Admin.
 5. **Siti che bloccano (403/429):** restano a mano. Verificare quanti sono in produzione.
 6. **Lettura da LinkedIn dello Sprint 91:** togliere o tenere in base ai log.
+
+---
+
+## Implementazione (2026-12-08)
+
+**Controllo preliminare sulla lettura da LinkedIn (Sprint 91).** In produzione: 40 candidature, **nessuna** con `form_url`, le candidature esterne tutte "Da fare a mano" con motivo `no_form_link`, nessun log di link letto. La lettura è stata **tolta** (`form_link.py` ora contiene solo i controlli sul link incollato).
+
+**Backend** (`apps/applications/`, migrazione `0005_link_search`):
+- modelli: stato `needs_link`, motivi `site_blocked` e `user_choice`, campi `form_system`, `link_state`, `link_requested_at`; `CompanyCareerSite` (cache per azienda, righe `fixed` dall'Admin, scadenza `LINK_CACHE_DAYS`); `FormLinkSearch` (misura di ogni ricerca);
+- `link_finder.py`: strategie a–i della scheda (cache → Google via Apify + Haiku → ATS dalla pagina → API pubbliche di SmartRecruiters, Workday, Greenhouse, Lever, Personio, Recruitee o lista/ricerca della pagina dell'ATS → `site:` → navigazione con Haiku, due tentativi, 15 passi e 90 s ciascuno con il tempo controllato anche durante il caricamento → verifica → "Candidati" fino al modulo e classificazione); `navigate.js` legge link, pulsanti e campi; nessuna compilazione (solo la casella di ricerca del sito), cookie chiusi solo con "necessari / rifiuta / chiudi";
+- `browser.py`: `FormSession(any_public_host=True)` per la ricerca (sempre con il blocco SSRF), stato HTTP del documento, nuovi ATS (Umantis, d.vinci, jobalino, Abacus, prospective, Softgarden, refline, JOIN, SAP);
+- `tasks.find_form_link` sulla coda `apply` con il controllo della memoria; esiti, cache, notifiche "Serve il link" e "da fare a mano: <motivo breve>", `RunLog`; ricerche perse rimandate dal task periodico;
+- API `form-link/` e `by-hand/`; `retry` rifà la ricerca per le candidature `no_form_link` dello Sprint 91;
+- Admin: siti carriere (lista fissa modificabile), ricerche in sola lettura con riepilogo per esito e strategia, tempi, costi e credito Apify del mese con avviso all'80 %; Google saltato oltre il 90 % del credito.
+
+**Frontend:** bollino Automatica (candidatura e lista), primo passo "Modulo sul sito dell'azienda" (in ricerca, in controllo, trovato), pagina **Serve il link** (`LinkViews.jsx`), motivi nuovi nelle card e nel riquadro "Va fatta a mano", "Apri il modulo sul sito dell'azienda" nel passo d'invio e nel pacchetto, avviso dello swipe, aggiornamento ogni 10 s durante la ricerca; testi it/en.
+
+**Informativa 1.5** (2026-12-08): ricerca del modulo con Google via Apify (solo nome dell'azienda e titolo), lettura delle pagine pubbliche con il modello AI, sito carriere in memoria per azienda, link incollato aperto dal server. Al primo accesso tutti la riaccettano.
+
+**Decisioni prese in implementazione** (da confermare in revisione):
+- pagina "non chiara" dopo "Candidati" (né account, né captcha, meno di 3 campi): conta come modulo, con una nota; decide poi l'agente dello Sprint 91 (che passa a mano se serve);
+- Umantis e SuccessFactors: nessuna API pubblica affidabile usata; si cercano nella lista e nella casella di ricerca della pagina dell'ATS e poi con `site:` e la navigazione (la scheda chiedeva "almeno" questi due per la ricerca diretta);
+- la lista fissa dei grandi portali è **vuota** al rilascio: si compila da Admin (nel repository pubblico niente URL di aziende reali); le righe aggiunte a mano sono fisse di default;
+- un link incollato non viene verificato contro l'annuncio (lo ha scelto l'utente), solo classificato;
+- tetto complessivo di una ricerca `LINK_SEARCH_MAX_SECONDS` = 420 s, oltre ai 90 s per tentativo di navigazione.
+
+**Differenze dai mockup:** in `Docs/design/SCREENS.md`, sezione Sprint 92 (card unica dei passi; nel "Da fare a mano" restano le 4 azioni dell'invio a mano dello Sprint 90 con "Apri il modulo" nel passo d'invio, invece dei 3 passi del mockup; "Sito non raggiungibile" apre la pagina che ha bloccato; messaggio in più per i link non validi).
+
+## Verifica
+- **Backend:** 609 test Django, tutti verdi (`-e DJANGO_DEBUG=true -e REGISTRATION_INVITE_CODE=`, Postgres usa e getta); 28 nuovi in `test_sprint92.py`, con il sito finto in locale (`test_sites/`), Google finto e modello finto: nessuna chiamata a Google, Apify, LinkedIn o siti reali. `makemigrations --check`: nessuna differenza.
+- **e2e** (Chromium, stack usa e getta con la produzione accesa, quindi senza il server di anteprima): `applications.spec.js` 6/6 (nuovo test "link al modulo dell'azienda (stati finti)"), `layout.spec.js` 9/9. Le schermate dello Sprint 92 non sono ancora in `layout.spec.js` (testi lunghi, inglese, testo Grande); Firefox/WebKit e gli altri file non rilanciati.
+- **Lint** (`oxlint src e2e`): 0 errori (9 avvisi già presenti). **Build** Vite: ok.
+- **Traduzioni:** `makemessages`/`compilemessages`, 10 voci nuove tradotte, nessuna `fuzzy`; `test_i18n` verde; chiavi it/en della PWA allineate.
+- Nessuna ricerca reale fatta con il codice dello sprint: la prima va fatta dopo il rilascio da un account di prova del committente (`DEPLOY.md` §4.16).
+
+## Risposte ai "Punti da verificare in revisione"
+1. **Copertura reale:** misurabile da subito in Admin → Form link searches (percentuali per esito e strategia, tempi, costi). Da guardare dopo 2–3 settimane; i numeri delle prove (31/50, 10 moduli senza account) restano l'unica stima.
+2. **Confidenza media:** accettata come da scheda (si/alta o si/media), la confidenza è salvata in `FormLinkSearch.confidence` per controllare a mano un campione. Se ci sono annunci sbagliati basta accettare solo "alta" (una riga in `link_finder._verify`); la conferma prima dell'invio resta obbligatoria.
+3. **Credito Apify:** la ricerca usa al massimo 3 query Google per candidatura (nella prova circa 0,008 $ di Apify a job) e smette di usare Google oltre il 90 % del credito del mese, così le raccolte hanno la precedenza; avviso in Admin oltre l'80 %. Se il credito non basta resta da decidere piano a pagamento o chiave separata.
+4. **Cache:** 30 giorni (`LINK_CACHE_DAYS`); le righe fisse non scadono e la ricerca non le sovrascrive; la lista fissa è vuota e si gestisce da Admin → Company career sites.
+5. **Siti che bloccano:** "Da fare a mano" con motivo `site_blocked`, contati in Admin (esito `blocked`). Nessun tentativo di aggirarli.
+6. **Lettura da LinkedIn:** tolta, i log di produzione mostrano che non ha mai trovato un link.
+
+## Cosa manca / dubbi aperti
+- prima ricerca reale e misura dei costi dopo il rilascio;
+- riaccettazione dell'informativa 1.5 da parte di tutti gli utenti al primo accesso;
+- piano Apify condiviso con le raccolte (punto 3);
+- schermate dello Sprint 92 da aggiungere a `layout.spec.js`.

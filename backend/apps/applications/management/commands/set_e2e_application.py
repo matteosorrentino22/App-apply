@@ -10,7 +10,9 @@ from apps.jobs.models import Job
 
 # Sprint 91: porta una candidatura in uno stato dell'agente con dati finti,
 # per gli e2e delle schermate (nessun browser, nessuna AI, nessun modulo
-# reale). Solo con DEBUG=True.
+# reale). Solo con DEBUG=True. Sprint 92: anche gli stati della ricerca del
+# link al modulo (in ricerca, in controllo, trovato, serve il link, a mano
+# con account).
 
 SUMMARY = [
     {"key": "text:salary", "label": "RAL attesa", "value": "[RAL ATTESA]", "source": "answers", "kind": "fill"},
@@ -26,13 +28,29 @@ QUESTIONS = [
 ]
 
 
+FORM_URL = "https://careers.example-ats.example/jobs/1/apply"
+LINK_STATES = {
+    "link_searching": {"status": "to_complete", "link_state": "searching", "form_url": "", "form_host": "", "form_system": "", "reason": ""},
+    "link_checking": {"status": "to_complete", "link_state": "checking", "form_url": FORM_URL, "form_host": "careers.example-ats.example",
+                      "form_system": "", "reason": ""},
+    "link_found": {"status": "to_complete", "link_state": "done", "form_url": FORM_URL, "form_host": "careers.example-ats.example",
+                   "form_system": "Recruitee", "reason": ""},
+    "needs_link": {"status": "needs_link", "link_state": "done", "form_url": "", "form_host": "", "form_system": "", "reason": ""},
+    "manual_account": {"status": "manual_required", "link_state": "done", "form_url": FORM_URL, "form_host": "careers.example-ats.example",
+                       "form_system": "Workday", "reason": "login_required"},
+}
+
+
 class Command(BaseCommand):
     help = "Imposta lo stato dell'agente di una candidatura di test e2e (solo con DEBUG=True)."
 
     def add_arguments(self, parser):
         parser.add_argument("email")
         parser.add_argument("title")
-        parser.add_argument("--status", required=True, choices=["queued", "queued_later", "running", "needs_input", "ready_to_submit", "failed"])
+        parser.add_argument("--status", required=True, choices=[
+            "queued", "queued_later", "running", "needs_input", "ready_to_submit", "failed",
+            "link_searching", "link_checking", "link_found", "needs_link", "manual_account",
+        ])
 
     def handle(self, *args, **options):
         if not settings.DEBUG:
@@ -42,6 +60,10 @@ class Command(BaseCommand):
         job.apply_type = Job.ApplyType.EXTERNAL
         job.save(update_fields=["apply_type"])
         status = options["status"]
+        if status in LINK_STATES:
+            JobApplication.objects.update_or_create(user=user, job=job, defaults=LINK_STATES[status])
+            self.stdout.write(self.style.SUCCESS(f"{options['title']}: {status}"))
+            return
         fields = {
             "status": "queued" if status == "queued_later" else status,
             "form_url": "https://boards.greenhouse.io/example/jobs/1",

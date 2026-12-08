@@ -94,6 +94,9 @@ class JobApplication(models.Model):
         RUNNING = "running", "In compilazione"
         NEEDS_INPUT = "needs_input", "Servono risposte"
         READY = "ready_to_submit", "Pronta da inviare"
+        # Sprint 92 (A35): l'agente non ha trovato il modulo, serve il link
+        # dall'utente (o "La faccio a mano").
+        NEEDS_LINK = "needs_link", "Serve il link"
         SUBMITTING = "submitting", "Invio in corso"
         FAILED = "failed", "Non riuscita"
         MANUAL_REQUIRED = "manual_required", "Da fare a mano"
@@ -116,6 +119,9 @@ class JobApplication(models.Model):
         NO_FORM_LINK = "no_form_link", "Link al modulo non trovato"
         NOT_EXTERNAL = "not_external", "Tipo di candidatura non indicato"
         LOGIN_REQUIRED = "login_required", "Il sito chiede un accesso"
+        # Sprint 92: il sito risponde 403/429 o con una pagina di verifica.
+        SITE_BLOCKED = "site_blocked", "Il sito blocca l'assistente"
+        USER_CHOICE = "user_choice", "Scelta dell'utente"
         CAPTCHA = "captcha", "Verifica anti-robot"
         ASSESSMENT = "assessment", "Test o colloquio registrato"
         UNSUPPORTED = "unsupported", "Modulo non compilabile"
@@ -133,10 +139,22 @@ class JobApplication(models.Model):
     # Data di invio (dalla migrazione: `Job.date_application_done`).
     submitted_at = models.DateTimeField(null=True, blank=True)
 
-    # Sprint 91: link al modulo letto dalla pagina pubblica dell'annuncio su
-    # LinkedIn al momento della candidatura (A34b) e sistema riconosciuto.
+    class LinkState(models.TextChoices):
+        # Sprint 92 (A35): ricerca del link al modulo.
+        NONE = "", "—"
+        SEARCHING = "searching", "Lo stiamo cercando"
+        CHECKING = "checking", "Link dell'utente in controllo"
+        DONE = "done", "Ricerca finita"
+
+    # Link al modulo dell'azienda: dallo Sprint 92 lo cerca l'agente
+    # (`link_finder.py`) o lo incolla l'utente; per le candidature "Da fare a
+    # mano" è il link diretto al modulo (o al sito carriere se il sito blocca).
     form_url = models.URLField(max_length=2000, blank=True, default="")
     form_host = models.CharField(max_length=255, blank=True, default="")
+    # Sistema del modulo (ATS riconosciuto dall'host, o vuoto: sito proprio).
+    form_system = models.CharField(max_length=60, blank=True, default="")
+    link_state = models.CharField(max_length=10, choices=LinkState.choices, blank=True, default="")
+    link_requested_at = models.DateTimeField(null=True, blank=True)
     reason = models.CharField(max_length=20, choices=Reason.choices, blank=True, default="")
     # Piano di compilazione per la ripresa e l'invio (§7.2 della proposta):
     # [{page, op, key, label, value, source, document}] e, per pagina, il
@@ -177,3 +195,107 @@ class JobApplication(models.Model):
 
     def __str__(self):
         return f"Candidatura {self.get_status_display()} — {self.job}"
+
+
+def company_key(name):
+    """Chiave della cache per azienda: nome senza forma giuridica,
+    minuscolo, solo lettere e cifre."""
+    import re
+    import unicodedata
+
+    text = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode().lower()
+    text = re.sub(r"[®™]", " ", text)
+    text = re.sub(r"\b(ag|sa|gmbh|sarl|s a|ltd|inc|llc|plc|spa|srl|kg|se|group|holding|international|switzerland|schweiz|suisse|svizzera)\b", " ", text)
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", text).split())[:255]
+
+
+class CompanyCareerSite(models.Model):
+    """Cache per azienda (Sprint 92, A35): sito carriere e ATS a cui rimanda,
+    condivisi tra tutti gli utenti (nessun dato degli utenti). Le voci
+    "fisse" sono la lista dei grandi portali, modificabile da Admin: non
+    scadono e la ricerca non le sovrascrive."""
+
+    class Source(models.TextChoices):
+        SEARCH = "search", "Ricerca Google"
+        USER_LINK = "user_link", "Link incollato da un utente"
+        FIXED = "fixed", "Lista fissa (Admin)"
+
+    company_key = models.CharField(max_length=255, unique=True)
+    company = models.CharField(max_length=255)
+    careers_url = models.URLField(max_length=1000, blank=True, default="")
+    ats = models.CharField(max_length=60, blank=True, default="")
+    ats_url = models.URLField(max_length=1000, blank=True, default="")
+    fixed = models.BooleanField(default=False, help_text="Lista fissa dei grandi portali: non scade e non viene sovrascritta.")
+    source = models.CharField(max_length=10, choices=Source.choices, default=Source.SEARCH)
+    checked_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["company"]
+        verbose_name = "sito carriere (cache per azienda)"
+        verbose_name_plural = "siti carriere (cache per azienda)"
+
+    def save(self, *args, **kwargs):
+        if not self.company_key:
+            self.company_key = company_key(self.company)
+        super().save(*args, **kwargs)
+
+    def is_fresh(self, now=None):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        if self.fixed:
+            return True
+        if self.checked_at is None:
+            return False
+        return (now or timezone.now()) - self.checked_at < timedelta(days=settings.LINK_CACHE_DAYS)
+
+    def __str__(self):
+        return self.company
+
+
+class FormLinkSearch(models.Model):
+    """Misura di ogni ricerca del link (Sprint 92, A35) per l'Admin: esito,
+    strategia, sistema del modulo, passi, tempo e costi. Nessun dato
+    dell'utente oltre al collegamento con la candidatura."""
+
+    class Outcome(models.TextChoices):
+        FORM = "form", "Modulo senza account"
+        ACCOUNT = "account", "Account obbligatorio"
+        CAPTCHA = "captcha", "Verifica anti-robot"
+        BLOCKED = "blocked", "Sito che blocca"
+        NOT_FOUND = "not_found", "Non trovato"
+        ERROR = "error", "Errore tecnico"
+
+    class Strategy(models.TextChoices):
+        NONE = "", "—"
+        ATS = "ats", "Ricerca nell'ATS"
+        SITE = "site", "Google site:"
+        NAVIGATION = "navigation", "Navigazione"
+        USER = "user", "Link dell'utente"
+
+    application = models.ForeignKey(JobApplication, null=True, blank=True, on_delete=models.SET_NULL, related_name="link_searches")
+    company = models.CharField(max_length=255, blank=True, default="")
+    outcome = models.CharField(max_length=10, choices=Outcome.choices)
+    strategy = models.CharField(max_length=12, choices=Strategy.choices, blank=True, default="")
+    # Da dove veniva il sito carriere: cache, lista fissa, Google o nessuno.
+    careers_from = models.CharField(max_length=10, blank=True, default="")
+    confidence = models.CharField(max_length=6, blank=True, default="")
+    system = models.CharField(max_length=60, blank=True, default="")
+    form_host = models.CharField(max_length=255, blank=True, default="")
+    steps = models.PositiveSmallIntegerField(default=0)
+    seconds = models.PositiveIntegerField(default=0)
+    google_queries = models.PositiveSmallIntegerField(default=0)
+    apify_cost = models.DecimalField(max_digits=8, decimal_places=4, default=0)
+    ai_cost = models.DecimalField(max_digits=8, decimal_places=4, default=0)
+    note = models.CharField(max_length=300, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "ricerca del link al modulo"
+        verbose_name_plural = "ricerche del link al modulo"
+
+    def __str__(self):
+        return f"{self.company} · {self.get_outcome_display()}"

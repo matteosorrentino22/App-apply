@@ -8,6 +8,8 @@ import {
   cancelApplicationAgent,
   confirmApplicationSubmitted,
   deleteApplication,
+  doApplicationByHand,
+  setApplicationFormLink,
   retryApplication,
   sendApplication,
   fetchApplication,
@@ -31,7 +33,8 @@ import { Modal, ModalActions, ModalContent, ModalDescription, ModalTitle } from 
 import { SegmentedControl } from '@/components/ui/segmented'
 import { Sheet, SheetBody, SheetContent, SheetFooter, SheetHeader } from '@/components/ui/sheet'
 import { Spinner } from '@/components/ui/spinner'
-import { STATUS_BADGE, agentWorking, isSent } from './applicationStatus'
+import { STATUS_BADGE, agentWorking, isSent, linkSearching } from './applicationStatus'
+import { AutomaticBadge, FormLinkStepText, NeedsLinkView } from './LinkViews'
 import { AgentProgress, QuestionsView, ReadyView } from './AgentViews'
 import { answerRows } from './answerRows'
 
@@ -42,6 +45,9 @@ import { answerRows } from './answerRows'
 // moduli esterni li compila l'agente (schermate in AgentViews.jsx); a mano
 // restano Easy Apply, login, captcha e moduli non compilabili: pacchetto
 // pronto, "Apri il modulo" e al ritorno nell'app "Hai inviato la candidatura?".
+// Sprint 92 (A35): primo passo "Modulo sul sito dell'azienda" (cercato in
+// background), "Serve il link" se non si trova, bollino Automatica e, a
+// mano, il link diretto al modulo dell'azienda.
 const POLL_MS = 10000
 const OPENED_KEY = 'appapply.applicationFormOpened'
 
@@ -62,7 +68,7 @@ function writeOpened(value) {
   }
 }
 
-function ActionStep({ number, done, title, children, testId }) {
+function ActionStep({ number, done, busy, title, children, testId }) {
   return (
     <li className="flex gap-3 border-b border-border py-4 last:border-b-0" data-testid={testId} data-done={done ? 'true' : 'false'}>
       <span
@@ -73,7 +79,7 @@ function ActionStep({ number, done, title, children, testId }) {
         }
         aria-hidden="true"
       >
-        {done ? <Check className="h-4 w-4" strokeWidth={3} /> : number}
+        {done ? <Check className="h-4 w-4" strokeWidth={3} /> : busy ? <Loader2 className="h-4 w-4 animate-spin" /> : number}
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <h3 className="text-base font-bold leading-tight text-foreground">{title}</h3>
@@ -125,14 +131,15 @@ function PackageSheet({ open, onOpenChange, application, onOpenForm, onAlreadySe
     }
   }, [open, user, t])
 
-  const linkedin = /linkedin\./i.test(job.apply_url || '')
+  const formUrl = application.form_url || job.apply_url
+  const linkedin = !application.form_url && /linkedin\./i.test(job.apply_url || '')
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent data-testid="application-package">
         <SheetHeader title={t('applications.packageTitle')} />
         <SheetBody>
           <Banner variant="note">
-            <strong>{t('applications.manualLead')}</strong> {t(`applications.manualReason_${application.manual_reason}`)}
+            <strong>{t('applications.manualLead')}</strong> {manualText(application, t)}
           </Banner>
           {job.cv_pdf_url || job.cover_letter_pdf_url ? (
             <div className="flex flex-col">
@@ -182,19 +189,31 @@ function PackageSheet({ open, onOpenChange, application, onOpenForm, onAlreadySe
           </div>
         </SheetBody>
         <SheetFooter>
-          {job.apply_url ? (
+          {formUrl ? (
             <Button size="lg" onClick={onOpenForm}>
               <ExternalLink className="h-5 w-5" aria-hidden="true" />
-              {linkedin ? t('applications.openFormLinkedin') : t('applications.openForm')}
+              {linkedin ? t('applications.openFormLinkedin') : application.form_url ? t('applications.openFormCompany') : t('applications.openForm')}
             </Button>
           ) : null}
-          <Button variant={job.apply_url ? 'text' : 'primary'} size={job.apply_url ? 'default' : 'lg'} onClick={onAlreadySent}>
+          <Button variant={formUrl ? 'text' : 'primary'} size={formUrl ? 'default' : 'lg'} onClick={onAlreadySent}>
             {t('applications.alreadySent')}
           </Button>
         </SheetFooter>
       </SheetContent>
     </Sheet>
   )
+}
+
+// Motivo del "Da fare a mano" (`candidatura-a-mano-motivi`): per i motivi
+// dello Sprint 92 c'è il testo con il sistema del modulo.
+function manualText(application, t) {
+  const reason = application.manual_reason
+  const name = application.ats
+  if (['login_required', 'captcha', 'site_blocked', 'user_choice'].includes(reason) && application.form_url) {
+    const key = reason === 'login_required' && name ? 'manualBanner_login_required_named' : `manualBanner_${reason}`
+    return t(`applications.${key}`).replace('{name}', name)
+  }
+  return t(`applications.manualReason_${reason}`)
 }
 
 function OutcomeView({ application, onOutcome, busy }) {
@@ -283,7 +302,9 @@ export default function ApplicationPage() {
 
   const generating = Boolean(application?.actions.find((action) => action.key === 'cv')?.generating)
   // Sprint 91: anche mentre l'agente lavora (in coda, in compilazione, invio).
-  const polling = generating || Boolean(application && agentWorking(application) && !application.starts_later)
+  // Sprint 92: anche mentre si cerca (o si controlla) il link al modulo.
+  const polling =
+    generating || Boolean(application && ((agentWorking(application) && !application.starts_later) || linkSearching(application)))
   useEffect(() => {
     if (!polling) return undefined
     const timer = setInterval(load, POLL_MS)
@@ -331,6 +352,7 @@ export default function ApplicationPage() {
   const doneCount = actions.filter((action) => action.done).length
   const pending = application.pending_actions
   const sent = isSent(application)
+  const offset = byKey.form_link ? 1 : 0
 
   async function run(promise) {
     setBusy(true)
@@ -354,7 +376,21 @@ export default function ApplicationPage() {
   function openForm() {
     writeOpened(String(jobId))
     setPackageOpen(false)
-    window.open(job.apply_url, '_blank', 'noopener')
+    window.open(application.form_url || job.apply_url, '_blank', 'noopener')
+  }
+
+  async function handleUseLink(url) {
+    setBusy(true)
+    try {
+      setApplication(await setApplicationFormLink(jobId, url))
+      return ''
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 400) return err.data?.url?.[0] || t('applications.linkInvalid')
+      showToast(err instanceof ApiError && err.data?.detail ? err.data.detail : t('common.genericError'))
+      return ''
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function answerSent(yes) {
@@ -387,9 +423,12 @@ export default function ApplicationPage() {
         {t('applications.navLink')}
       </Link>
       <header className="flex flex-col gap-1.5">
-        <Badge variant={STATUS_BADGE[application.status]} className="font-bold" data-testid="application-status">
-          {t(`applications.status_${application.status}`)}
-        </Badge>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant={STATUS_BADGE[application.status]} className="font-bold" data-testid="application-status">
+            {t(`applications.status_${application.status}`)}
+          </Badge>
+          {application.automatic && !sent ? <AutomaticBadge /> : null}
+        </div>
         <h1 className="text-2xl font-bold leading-tight tracking-[-0.01em] text-foreground">{job.title}</h1>
         <p className="text-sm text-muted-foreground">
           {job.company}
@@ -411,6 +450,13 @@ export default function ApplicationPage() {
           onSubmit={async (payload) => {
             if (await run(answerApplicationQuestions(jobId, payload))) showToast(t('applications.questionsSentToast'))
           }}
+        />
+      ) : application.status === 'needs_link' ? (
+        <NeedsLinkView
+          application={application}
+          busy={busy}
+          onUseLink={handleUseLink}
+          onByHand={() => run(doApplicationByHand(jobId))}
         />
       ) : application.status === 'ready_to_submit' ? (
         <ReadyView
@@ -441,6 +487,11 @@ export default function ApplicationPage() {
               </div>
             </Banner>
           ) : null}
+          {application.status === 'manual_required' ? (
+            <Banner variant="note" data-testid="application-manual-reason">
+              <strong>{t('applications.manualLead')}</strong> {manualText(application, t)}
+            </Banner>
+          ) : null}
           <section className="flex flex-col gap-2 rounded-card border border-border bg-card p-4 shadow-card">
             <p className="text-base font-bold text-foreground" data-testid="application-pending">
               {pending === 0
@@ -465,7 +516,24 @@ export default function ApplicationPage() {
           </section>
 
           <ol className="flex flex-col rounded-card border border-border bg-card px-4 shadow-card">
-            <ActionStep number={1} done={byKey.answers.done} title={t('applications.answersTitle')} testId="action-answers">
+            {byKey.form_link ? (
+              <ActionStep
+                number={1}
+                done={byKey.form_link.done}
+                busy={byKey.form_link.generating}
+                title={t(
+                  application.link_state === 'searching'
+                    ? 'applications.formStepSearching'
+                    : application.link_state === 'checking'
+                      ? 'applications.formStepChecking'
+                      : 'applications.formStepFound',
+                )}
+                testId="action-form-link"
+              >
+                <FormLinkStepText application={application} />
+              </ActionStep>
+            ) : null}
+            <ActionStep number={1 + offset} done={byKey.answers.done} title={t('applications.answersTitle')} testId="action-answers">
               {byKey.answers.done ? (
                 <p className="text-sm text-muted-foreground">{t('applications.answersDone')}</p>
               ) : (
@@ -477,7 +545,7 @@ export default function ApplicationPage() {
                 </>
               )}
             </ActionStep>
-            <ActionStep number={2} done={byKey.cv.done} title={t('applications.cvTitle')} testId="action-cv">
+            <ActionStep number={2 + offset} done={byKey.cv.done} title={t('applications.cvTitle')} testId="action-cv">
               {byKey.cv.generating ? (
                 <p className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="cv-generating">
                   <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
@@ -500,8 +568,10 @@ export default function ApplicationPage() {
               )}
             </ActionStep>
             {byKey.agent ? (
-              <ActionStep number={3} done={false} title={t('applications.agentStepTitle')} testId="action-agent">
-                <p className="text-sm text-muted-foreground">{t('applications.agentStepText')}</p>
+              <ActionStep number={3 + offset} done={false} title={t('applications.agentStepTitle')} testId="action-agent">
+                <p className="text-sm text-muted-foreground">
+                  {t(linkSearching(application) ? 'applications.agentStepTextAfterLink' : 'applications.agentStepText')}
+                </p>
               </ActionStep>
             ) : (
               <>
@@ -533,6 +603,12 @@ export default function ApplicationPage() {
                   <p className="text-sm text-muted-foreground">{t(`applications.sendText_${application.manual_reason}`)}</p>
                   <div className="flex flex-wrap gap-2">
                     <Button onClick={() => setPackageOpen(true)}>{t('applications.sendOpen')}</Button>
+                    {application.form_url ? (
+                      <Button variant="secondary" onClick={openForm} data-testid="open-company-form">
+                        <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                        {t('applications.openForm')}
+                      </Button>
+                    ) : null}
                     {application.manual_reason === 'no_form_link' ? (
                       <Button variant="secondary" disabled={busy} onClick={() => run(retryApplication(jobId))}>
                         {t('applications.retryLink')}

@@ -5,7 +5,7 @@ export const SENT_STATUSES = ['submitted', 'interview', 'offer', 'rejected']
 export const AGENT_WORKING_STATUSES = ['queued', 'running', 'submitting']
 
 export const FILTERS = [
-  { key: 'todo', statuses: ['to_complete', 'manual_required', 'needs_input', 'ready_to_submit', 'failed'] },
+  { key: 'todo', statuses: ['to_complete', 'needs_link', 'manual_required', 'needs_input', 'ready_to_submit', 'failed'] },
   { key: 'in_progress', statuses: AGENT_WORKING_STATUSES },
   { key: 'submitted', statuses: ['submitted'] },
   { key: 'interview', statuses: ['interview'] },
@@ -18,6 +18,7 @@ export const STATUS_BADGE = {
   queued: 'neutral',
   running: 'primary',
   needs_input: 'destructive',
+  needs_link: 'destructive',
   ready_to_submit: 'success',
   submitting: 'primary',
   failed: 'destructive',
@@ -34,4 +35,10 @@ export function isSent(application) {
 
 export function agentWorking(application) {
   return AGENT_WORKING_STATUSES.includes(application.status)
+}
+
+// Sprint 92 (A35): ricerca del link al modulo in corso (o controllo del link
+// incollato dall'utente).
+export function linkSearching(application) {
+  return ['searching', 'checking'].includes(application.link_state)
 }

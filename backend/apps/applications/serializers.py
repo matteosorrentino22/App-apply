@@ -88,12 +88,19 @@ class JobApplicationSerializer(serializers.ModelSerializer):
             "actions", "pending_actions", "manual_reason",
             "form_url", "form_host", "ats", "uses_agent", "pending_questions", "summary", "progress_page",
             "run_date", "starts_later", "form_screenshot_url", "confirmation_screenshot_url",
+            # Sprint 92: ricerca del link e bollino "Automatica".
+            "link_state", "automatic",
         ]
+
+    automatic = serializers.SerializerMethodField()
 
     def get_ats(self, obj):
         from .browser import ats_name
 
-        return ats_name(obj.form_host)
+        return obj.form_system or ats_name(obj.form_host)
+
+    def get_automatic(self, obj):
+        return services.uses_agent(obj)
 
     def get_uses_agent(self, obj):
         return services.uses_agent(obj)
@@ -135,3 +142,7 @@ class QuestionAnswerSerializer(serializers.Serializer):
 class AnswerQuestionsSerializer(serializers.Serializer):
     answers = QuestionAnswerSerializer(many=True, max_length=20)
     save = serializers.ListField(child=serializers.CharField(max_length=10), required=False, max_length=20)
+
+
+class FormLinkSerializer(serializers.Serializer):
+    url = serializers.CharField(max_length=2000, trim_whitespace=True)

@@ -35,6 +35,9 @@ KNOWN_ATS_DOMAINS = (
     "bamboohr.com", "jobvite.com", "icims.com", "successfactors.com", "successfactors.eu", "taleo.net",
     "oraclecloud.com", "breezy.hr", "jazzhr.com", "applytojob.com", "join.com", "inrecruiting.com",
     "zohorecruit.com", "zohorecruit.eu", "softgarden.io", "rippling.com", "pinpointhq.com", "comeet.com",
+    # Sprint 92: ATS frequenti negli annunci svizzeri e tedeschi.
+    "umantis.com", "dvinci-hr.com", "dvinci.de", "jobalino.ch", "abacuscity.ch", "prospective.ch", "myworkdaysite.com",
+    "softgarden.de", "refline.ch",
 )
 ATS_NAMES = {
     "greenhouse.io": "Greenhouse", "lever.co": "Lever", "myworkdayjobs.com": "Workday", "myworkday.com": "Workday",
@@ -43,6 +46,9 @@ ATS_NAMES = {
     "teamtailor.com": "Teamtailor", "bamboohr.com": "BambooHR", "jobvite.com": "Jobvite", "icims.com": "iCIMS",
     "successfactors.com": "SuccessFactors", "successfactors.eu": "SuccessFactors", "taleo.net": "Taleo",
     "oraclecloud.com": "Oracle", "inrecruiting.com": "InRecruiting", "softgarden.io": "softgarden",
+    "umantis.com": "Umantis", "dvinci-hr.com": "d.vinci", "dvinci.de": "d.vinci", "join.com": "JOIN",
+    "jobalino.ch": "jobalino", "abacuscity.ch": "Abacus", "prospective.ch": "prospective", "myworkdaysite.com": "Workday",
+    "softgarden.de": "softgarden", "refline.ch": "Refline", "jobs.sap.com": "SuccessFactors",
 }
 # Nomi dei servizi compose: anche se un reindirizzamento di una risorsa
 # sfuggisse al controllo, il browser non li risolve.
@@ -92,10 +98,15 @@ class FormSession:
         snapshot = session.snapshot()
     """
 
-    def __init__(self, start_url):
+    def __init__(self, start_url, any_public_host=False):
         self.start_url = start_url
         host = (urlsplit(start_url).hostname or "").lower()
         self.allowed_domains = {registrable_domain(host), host, *KNOWN_ATS_DOMAINS}
+        # Sprint 92: la ricerca del link passa dal sito carriere all'ATS, quindi
+        # le pagine possono stare su qualunque host pubblico (resta il blocco
+        # SSRF). La compilazione resta sui domini del modulo.
+        self.any_public_host = any_public_host
+        self.document_status = None
         self.blocked = []
         self._opening = False
         self._redirects = 0
@@ -159,11 +170,16 @@ class FormSession:
         except Exception:
             pass
         if target and target != "about:blank" and self._document_allowed(target):
-            self.goto(target)
+            try:
+                self.goto(target)
+            except FormBlocked:
+                pass
 
     # -- rete ------------------------------------------------------------
     def _document_allowed(self, url):
         host = (urlsplit(url).hostname or "").lower()
+        if self.any_public_host:
+            return request_allowed(url)
         return request_allowed(url) and (host_matches(host, self.allowed_domains) or host in _allowed_private_hosts())
 
     def _guard(self, route):
@@ -185,6 +201,12 @@ class FormSession:
             response = route.fetch(max_redirects=0)
         except Exception:
             return route.abort("failed")
+        try:
+            main_frame = self.page is not None and request.frame == self.page.main_frame
+        except Exception:
+            main_frame = False
+        if main_frame:
+            self.document_status = response.status
         location = response.headers.get("location")
         if 300 <= response.status < 400 and location:
             target = urljoin(url, location)
@@ -202,12 +224,12 @@ class FormSession:
         return route.fulfill(response=response)
 
     # -- navigazione -----------------------------------------------------
-    def goto(self, url):
+    def goto(self, url, timeout_ms=None, settle_ms=5000):
         try:
-            self.page.goto(url, wait_until="domcontentloaded")
+            self.page.goto(url, wait_until="domcontentloaded", **({"timeout": timeout_ms} if timeout_ms else {}))
         except Exception as exc:
             raise FormBlocked(str(exc)[:200]) from exc
-        self.settle()
+        self.settle(settle_ms)
         if not self._document_allowed(self.page.url):
             raise FormBlocked("dominio non permesso")
 

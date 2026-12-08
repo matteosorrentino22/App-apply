@@ -57,3 +57,12 @@ export function cancelApplicationAgent(jobId) {
 export function retryApplication(jobId) {
   return apiFetch(`/api/jobs/${jobId}/application/retry/`, { method: 'POST' })
 }
+
+// Sprint 92 (A35): link al modulo incollato dall'utente e "La faccio a mano".
+export function setApplicationFormLink(jobId, url) {
+  return apiFetch(`/api/jobs/${jobId}/application/form-link/`, { method: 'POST', body: { url } })
+}
+
+export function doApplicationByHand(jobId) {
+  return apiFetch(`/api/jobs/${jobId}/application/by-hand/`, { method: 'POST' })
+}
