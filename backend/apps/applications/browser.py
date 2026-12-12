@@ -39,6 +39,8 @@ KNOWN_ATS_DOMAINS = (
     # Sprint 92: ATS frequenti negli annunci svizzeri e tedeschi.
     "umantis.com", "dvinci-hr.com", "dvinci.de", "jobalino.ch", "abacuscity.ch", "prospective.ch", "myworkdaysite.com",
     "softgarden.de", "refline.ch",
+    # Sprint 94: modulo in iframe sul sito di un'azienda svizzera.
+    "dualoo.com",
 )
 ATS_NAMES = {
     "greenhouse.io": "Greenhouse", "lever.co": "Lever", "myworkdayjobs.com": "Workday", "myworkday.com": "Workday",
@@ -49,7 +51,7 @@ ATS_NAMES = {
     "oraclecloud.com": "Oracle", "inrecruiting.com": "InRecruiting", "softgarden.io": "softgarden",
     "umantis.com": "Umantis", "dvinci-hr.com": "d.vinci", "dvinci.de": "d.vinci", "join.com": "JOIN",
     "jobalino.ch": "jobalino", "abacuscity.ch": "Abacus", "prospective.ch": "prospective", "myworkdaysite.com": "Workday",
-    "softgarden.de": "softgarden", "refline.ch": "Refline", "jobs.sap.com": "SuccessFactors",
+    "softgarden.de": "softgarden", "refline.ch": "Refline", "jobs.sap.com": "SuccessFactors", "dualoo.com": "dualoo",
 }
 # Nomi dei servizi compose: anche se un reindirizzamento di una risorsa
 # sfuggisse al controllo, il browser non li risolve.
@@ -60,7 +62,11 @@ BLOCKED_RESOURCES = {"media", "websocket", "eventsource", "manifest"}
 THANKS_RE = re.compile(
     r"thank you|thanks for applying|application (has been )?(received|submitted)|we('| ha)ve received|"
     r"grazie per (la tua|aver)|candidatura (è stata )?(inviata|ricevuta)|abbiamo ricevuto|"
-    r"vielen dank|bewerbung (ist )?eingegangen|merci pour votre candidature|gracias por (tu|su) (candidatura|solicitud)",
+    r"vielen dank|bewerbung (ist )?eingegangen|merci pour votre candidature|gracias por (tu|su) (candidatura|solicitud)|"
+    # Sprint 94: conferme dei moduli in AJAX (es. WordPress) in fondo alla pagina.
+    r"merci pour votre message|(candidature|message) a (bien )?été (envoyée?|reçue?|transmise?|enregistrée?)|"
+    r"avons bien reçu|inviata con successo|erfolgreich (übermittelt|gesendet|versendet|eingereicht)|"
+    r"successfully (submitted|sent)|submitted successfully",
     re.I,
 )
 
@@ -78,6 +84,23 @@ class FormBlocked(Exception):
 
 class ElementNotFound(Exception):
     pass
+
+
+class ValueNotAccepted(Exception):
+    """Sprint 94: il campo è rimasto vuoto dopo la compilazione."""
+
+
+_DAY_FIRST_DATE_RE = re.compile(r"^\s*(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})\s*$")
+
+
+def iso_date(value):
+    # Sprint 94: i campi <input type="date"> accettano solo AAAA-MM-GG; le
+    # date nelle risposte sono spesso GG-MM-AAAA (o con / e .).
+    match = _DAY_FIRST_DATE_RE.match(value)
+    if not match:
+        return value
+    day, month, year = (int(part) for part in match.groups())
+    return f"{year:04d}-{month:02d}-{day:02d}" if 1 <= day <= 31 and 1 <= month <= 12 else value
 
 
 def _allowed_private_hosts():
@@ -156,6 +179,12 @@ class FormSession:
         context.on("page", self._on_new_page)
         self.page = context.new_page()
         self.page.on("dialog", lambda dialog: dialog.dismiss())
+        # Sprint 94: richieste in corso, per aspettare le risposte AJAX
+        # ("networkidle" scatta una volta sola, al primo caricamento).
+        self._inflight = set()
+        self.page.on("request", lambda request: self._inflight.add(request))
+        self.page.on("requestfinished", lambda request: self._inflight.discard(request))
+        self.page.on("requestfailed", lambda request: self._inflight.discard(request))
         return self
 
     def __exit__(self, *exc):
@@ -303,6 +332,23 @@ class FormSession:
         finally:
             self._opening = False
 
+    def wait_quiet(self, timeout_ms=15000, quiet_ms=700):
+        """Sprint 94: aspetta che non ci siano richieste di pagina, script o
+        AJAX in corso per `quiet_ms` (al massimo `timeout_ms`)."""
+        deadline = time.monotonic() + timeout_ms / 1000
+        quiet_since = None
+        while time.monotonic() < deadline:
+            busy = any(r.resource_type in ("document", "script", "xhr", "fetch") for r in list(self._inflight))
+            now = time.monotonic()
+            if busy:
+                quiet_since = None
+            elif quiet_since is None:
+                quiet_since = now
+            elif now - quiet_since >= quiet_ms / 1000:
+                return True
+            self.page.wait_for_timeout(100)
+        return False
+
     def settle(self, timeout_ms=5000):
         try:
             self.page.wait_for_load_state("networkidle", timeout=timeout_ms)
@@ -365,7 +411,21 @@ class FormSession:
             locator.press("Control+A")
             locator.type(value)
             return
-        locator.fill(value)
+        is_date = locator.evaluate("el => el.type") == "date"
+        if is_date:
+            value = iso_date(value)
+        try:
+            locator.fill(value)
+        except Exception:
+            if is_date:  # formato non valido per <input type="date">
+                raise ValueNotAccepted(element_id)
+            raise
+        try:
+            accepted = locator.input_value(timeout=2000)
+        except Exception:
+            return  # campo sostituito dal sito dopo la compilazione: non si controlla
+        if value.strip() and not accepted:
+            raise ValueNotAccepted(element_id)
 
     def select(self, element_id, option, kind="select"):
         frame, locator = self._locator(element_id)
@@ -390,7 +450,16 @@ class FormSession:
 
     def check(self, element_id, checked=True):
         _, locator = self._locator(element_id)
-        locator.set_checked(checked, force=True)
+        try:
+            locator.set_checked(checked, force=True)
+        except Exception:
+            # Sprint 94: caselle personalizzate (input coperto da un elemento
+            # grafico che non cambia stato al clic di Playwright): clic dal DOM,
+            # poi controllo dello stato.
+            if locator.is_checked() != checked:
+                locator.evaluate("el => el.click()")
+            if locator.is_checked() != checked:
+                raise
 
     def upload(self, element_id, path):
         _, locator = self._locator(element_id)
@@ -399,6 +468,13 @@ class FormSession:
     def click(self, element_id):
         _, locator = self._locator(element_id)
         url_before = self.page.url
+        # Sprint 94: un link che apre una nuova scheda (es. "Jetzt bewerben"
+        # verso l'ATS) si apre qui, se il dominio è permesso: la nuova scheda
+        # nasce vuota e il suo indirizzo arriva dopo.
+        href = locator.evaluate("el => { const a = el.closest('a[href]'); return a && a.target === '_blank' ? a.href : '' }")
+        if href and href.startswith(("http://", "https://")) and self._document_allowed(href):
+            self.goto(href)
+            return self.page.url != url_before
         locator.click()
         self.settle()
         return self.page.url != url_before
@@ -410,13 +486,32 @@ class FormSession:
             logger.warning("Screenshot del modulo non riuscito")
             return b""
 
-    def looks_confirmed(self, snapshot, url_before):
+    def page_text(self):
+        parts = []
+        for frame in self._frames():
+            try:
+                parts.append(frame.evaluate("() => document.body ? document.body.innerText : ''")[:200000])
+            except Exception:
+                pass
+        return " ".join(parts)
+
+    def looks_confirmed(self, snapshot, url_before, text_before=None):
         """Dopo il clic di invio: testo di ringraziamento o un indirizzo da
         conferma, e nessun errore di validazione visibile."""
-        if snapshot["errors"]:
+        # Sprint 94: un messaggio di conferma in un riquadro role="alert" non
+        # è un errore.
+        if [error for error in snapshot["errors"] if not THANKS_RE.search(error)]:
             return False
         text = " ".join([snapshot["title"], *snapshot["headings"], snapshot["text"]])
         if THANKS_RE.search(text):
             return True
+        if text_before is not None:
+            # Sprint 94: conferma comparsa in fondo a una pagina lunga, oltre
+            # l'estratto del testo: conta solo se prima del clic non c'era.
+            def count(value):
+                return sum(1 for _ in THANKS_RE.finditer(value))
+
+            if count(self.page_text()) > count(text_before):
+                return True
         path = urlsplit(snapshot["url"]).path.lower()
         return snapshot["url"] != url_before and any(word in path for word in ("thank", "confirm", "success", "submitted", "grazie"))

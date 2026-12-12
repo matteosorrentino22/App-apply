@@ -329,7 +329,10 @@ def answer_questions(application, answers, save_ids=()):
             custom.append({"question": g["question"][:300], "answer": g["answer"]})
         stored.custom_answers = custom[-MAX_CUSTOM_ANSWERS:]
         stored.save(update_fields=["custom_answers", "updated_at"])
-    application.user_answers = [*(application.user_answers or []), *({"question": g["question"], "answer": g["answer"]} for g in given)][-50:]
+    application.user_answers = [
+        *(application.user_answers or []),
+        *({"question": g["question"], "field": g["field"], "answer": g["answer"]} for g in given),
+    ][-50:]
     application.pending_questions = []
     application.save(update_fields=["user_answers", "pending_questions", "updated_at"])
     return enqueue(application)

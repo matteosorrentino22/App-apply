@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Apply (modulo finto Sprint 94)</title>
+</head>
+<body>
+  <!-- Modulo finto per i test dello Sprint 94: dopo il caricamento il sito
+       "analizza" il CV con una richiesta lenta, intanto ignora l'invio e alla
+       fine svuota un campo, come alcuni ATS reali. -->
+  <form id="apply">
+    <label for="cv">Resume/CV</label>
+    <input type="file" id="cv" name="cv">
+    <label for="name">Full name *</label>
+    <input id="name" name="name" required>
+    <label for="location">Current location</label>
+    <input id="location" name="location">
+    <span id="status"></span>
+    <button type="submit">Submit application</button>
+  </form>
+  <script>
+    let analyzing = false
+    document.getElementById('cv').addEventListener('change', () => {
+      analyzing = true
+      document.getElementById('status').textContent = 'Analyzing resume…'
+      fetch('/parse').then(() => {
+        document.getElementById('location').value = ''
+        document.getElementById('status').textContent = ''
+        analyzing = false
+      })
+    })
+    document.getElementById('apply').addEventListener('submit', (event) => {
+      event.preventDefault()
+      if (analyzing) return
+      window.__sent = { name: document.getElementById('name').value, location: document.getElementById('location').value }
+      document.body.innerHTML = '<h1>Application submitted!</h1>'
+    })
+  </script>
+</body>
+</html>

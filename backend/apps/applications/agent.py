@@ -17,7 +17,7 @@ from django.conf import settings
 
 from apps.common import ai
 
-from .browser import ElementNotFound
+from .browser import ElementNotFound, ValueNotAccepted
 
 logger = logging.getLogger(__name__)
 
@@ -211,8 +211,12 @@ def format_snapshot(snapshot, with_text=True):
     for f in snapshot["fields"]:
         star = "*" if f.get("required") else ""
         line = f"[{f['id']}] {f['kind']}{star} \"{f['label']}\""
+        if f.get("type") == "date":
+            line += " (data: AAAA-MM-GG)"
         if f.get("options"):
             line += " opzioni: " + " | ".join(f["options"])
+            if f.get("truncated"):
+                line += " | … (elenco troncato: puoi scegliere anche un'opzione non elencata, con il testo esatto)"
         if f.get("max_length"):
             line += f" (max {f['max_length']} caratteri)"
         line += f" = \"{f.get('value', '')}\""
@@ -279,7 +283,7 @@ class Agent:
         for entry in plan:
             try:
                 self._apply(entry)
-            except (ElementNotFound, KeyError, ValueError):
+            except (ElementNotFound, ValueNotAccepted, KeyError, ValueError):
                 break
             done += 1
             self.state.plan.append(entry)
@@ -314,6 +318,19 @@ class Agent:
                 raise ValueError("documento mancante")
             self.session.upload(target["id"], document.as_upload())
 
+    def refill_cleared(self, plan):
+        current = self.refresh()
+        for entry in plan:
+            if entry["op"] != "fill" or entry.get("page", self.state.page) != self.state.page:
+                continue
+            target = _find_key(current, entry["key"])
+            if target is not None and not target.get("value"):
+                try:
+                    self.session.fill(target["id"], entry["value"], kind=target["kind"])
+                except (ElementNotFound, ValueNotAccepted):
+                    pass
+        self.refresh()
+
     def _entry_allowed(self, button):
         """Sprint 93 (A36f): il pulsante d'ingresso ("Postuler", "Apply",
         "Bewerben"…) si preme solo se in questa pagina non abbiamo ancora
@@ -329,6 +346,9 @@ class Agent:
         return not any(f["kind"] == "file" or (f.get("required") and not HONEYPOT_RE.search(f.get("label") or ""))
                        for f in self.snapshot["fields"])
 
+    def _answered(self):
+        return getattr(self.package, "answered", None) or frozenset()
+
     def _questions_for_empty_required(self):
         current = self.refresh()
         questions = []
@@ -340,8 +360,12 @@ class Agent:
                 if SENSITIVE_RE.search(label):
                     return []
                 continue
-            if f["kind"] in ("select", "radio") and f.get("options"):
-                kind, options = "choice", [o for o in f["options"] if o][:30]
+            if label.lower() in self._answered():
+                # Sprint 94: l'utente ha già risposto e il campo è ancora
+                # vuoto: riproporre la domanda sarebbe un giro senza fine.
+                return []
+            if f["kind"] in ("select", "radio") and f.get("options") and not f.get("truncated") and len(f["options"]) <= 30:
+                kind, options = "choice", [o for o in f["options"] if o]
             elif f["kind"] == "checkbox":
                 kind, options = "yes_no", []
             else:
@@ -351,6 +375,14 @@ class Agent:
             if len(questions) >= MAX_QUESTIONS:
                 break
         return questions
+
+    def _uploads_shown(self, current):
+        # Sprint 94: alcuni ATS caricano il file subito e svuotano il campo,
+        # lasciando nella pagina il nome del file: conta come caricato.
+        in_fields = {f.get("value") for f in current["fields"] if f["kind"] == "file"}
+        page = " ".join([current.get("text") or "", *(b["label"] for b in current["buttons"])])
+        names = {e.get("value") for e in self.state.plan if e["page"] == self.state.page and e["op"] == "upload"}
+        return sum(1 for name in names if name and name not in in_fields and name in page)
 
     # -- strumenti -----------------------------------------------------------
     def _execute(self, name, args):
@@ -389,7 +421,8 @@ class Agent:
                 return "Errore: id del pulsante d'invio non trovato in questa pagina.", None, True
             current = self.refresh()
             empty = [f["label"] for f in current["fields"] if f.get("required") and not f.get("value") and f["kind"] != "file"]
-            empty += [f["label"] for f in current["fields"] if f.get("required") and f["kind"] == "file" and not f.get("value")]
+            empty_files = [f["label"] for f in current["fields"] if f.get("required") and f["kind"] == "file" and not f.get("value")]
+            empty += empty_files[self._uploads_shown(current):]
             if empty:
                 return "Errore: restano campi obbligatori vuoti: " + " | ".join(empty[:10]), None, True
             return "ok", Outcome("ready", submit_button={"key": button["key"], "label": button["label"]}), False
@@ -434,7 +467,7 @@ class Agent:
             option = str(args.get("option", ""))
             options = target.get("options") or []
             match = next((o for o in options if o.lower() == option.lower()), None)
-            if options and match is None and target["kind"] in ("select", "radio"):
+            if options and match is None and target["kind"] in ("select", "radio") and not target.get("truncated"):
                 return "Errore: opzione non valida. Opzioni: " + " | ".join(options), None, True
             value = match or option
             self.session.select(target["id"], value, kind=target["kind"])
@@ -446,7 +479,11 @@ class Agent:
                 return f"Errore: testo troppo lungo (max {target.get('max_length') or MAX_VALUE_CHARS}).", None, True
             if target["kind"] in ("select", "radio"):
                 return "Errore: per questo campo usa select_option.", None, True
-            self.session.fill(target["id"], value, kind=target["kind"])
+            try:
+                self.session.fill(target["id"], value, kind=target["kind"])
+            except ValueNotAccepted:
+                hint = " Per le date usa AAAA-MM-GG." if target.get("type") == "date" else ""
+                return "Errore: il campo è rimasto vuoto, il sito non ha accettato il valore." + hint, None, True
             self._record({"op": "fill", "key": target["key"], "label": target["label"], "value": value, "source": source})
             return "ok", None, False
         return "Errore: strumento sconosciuto.", None, True
@@ -594,13 +631,22 @@ def submit(session, package, plan, submit_button):
     done = agent.replay(plan)
     if done < len(plan):
         return "mismatch", [], b""
+    if any(entry["op"] == "upload" for entry in plan):
+        # Sprint 94: alcuni ATS elaborano il CV appena caricato per qualche
+        # secondo ("Analyzing resume…") e intanto ignorano l'invio o svuotano
+        # dei campi: si aspetta la fine e si ricompilano i campi svuotati.
+        session.wait_quiet(timeout_ms=15000)
+        agent.refill_cleared(plan)
     button = _find_key(agent.snapshot, submit_button.get("key", ""), "buttons")
     if button is None:
         return "mismatch", [], b""
     url_before = agent.snapshot["url"]
+    text_before = session.page_text()
     try:
         session.click(button["id"])
         session.settle(timeout_ms=15000)
+        # Sprint 94: risposta AJAX del modulo (la conferma arriva dopo il clic).
+        session.wait_quiet(timeout_ms=15000)
         after = agent.refresh()
         screenshot = session.screenshot()
     except Exception:
@@ -609,7 +655,7 @@ def submit(session, package, plan, submit_button):
         # seconda candidatura. La controlla l'utente.
         logger.exception("Errore dopo il clic di invio")
         return "unverified", [], b""
-    if session.looks_confirmed(after, url_before):
+    if session.looks_confirmed(after, url_before, text_before):
         return "submitted", [], screenshot
     if after["errors"] and _find_key(after, submit_button.get("key", ""), "buttons") is not None:
         return "rejected", after["errors"], screenshot

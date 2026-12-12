@@ -81,8 +81,12 @@ CHALLENGE_TEXT_RE = re.compile(
 )
 DENIED_RE = re.compile(r"access denied|zugriff verweigert|accès refusé|accesso negato|request unsuccessful|forbidden", re.I)
 CHALLENGE_MARKERS_JS = """() => Boolean(document.querySelector(
-  '#challenge-form, #challenge-running, #cf-challenge-running, [id^="cf-chl"], iframe[src*="challenges.cloudflare.com"], '
+  '#challenge-form, #challenge-running, #cf-challenge-running, [id^="cf-chl"], '
   + '#px-captcha, iframe[src*="captcha-delivery.com"]'))"""
+# Sprint 94: il widget Turnstile di Cloudflare dentro un modulo normale (es.
+# ATS in iframe) non è una pagina di verifica: conta solo senza campi.
+WIDGET_MARKER_JS = """() => Boolean(document.querySelector('iframe[src*="challenges.cloudflare.com"]'))
+  && !document.querySelector('input:not([type="hidden"]), textarea, select')"""
 SHORT_PAGE = 800
 # Attesa sui 429 e sulle pagine di verifica: Retry-After entro questi limiti.
 RETRY_MIN_SECONDS = 10
@@ -591,10 +595,11 @@ class LinkFinder:
             text = page.inner_text("body", timeout=3000)[:3000]
             title = page.title() or ""
             marker = bool(page.evaluate(CHALLENGE_MARKERS_JS))
+            widget = bool(page.evaluate(WIDGET_MARKER_JS))
         except Exception:
-            text, title, marker = "", "", False
+            text, title, marker, widget = "", "", False, False
         short = len(" ".join(text.split())) < SHORT_PAGE
-        if marker or CHALLENGE_TITLE_RE.search(title) or (short and CHALLENGE_TEXT_RE.search(text)):
+        if marker or widget or CHALLENGE_TITLE_RE.search(title) or (short and CHALLENGE_TEXT_RE.search(text)):
             return f"pagina di verifica (HTTP {status})" if status else "pagina di verifica"
         if status == 429:
             return "HTTP 429"

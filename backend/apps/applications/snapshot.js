@@ -37,7 +37,14 @@
     }
     if (!text) text = el.getAttribute('placeholder') || ''
     if (!text) {
-      const box = el.closest('label, .field, .form-group, .application-question, li, p, td, div')
+      // Sprint 94: il contenitore più vicino può essere vuoto (es. domande
+      // personalizzate di Lever): si sale di qualche livello prima di usare
+      // il nome tecnico del campo.
+      const BOX = 'label, .field, .form-group, .application-question, li, p, td, div'
+      let box = el.closest(BOX)
+      for (let depth = 0; box && depth < 3 && !clean(box.innerText); depth++) {
+        box = box.parentElement && box.parentElement.closest(BOX)
+      }
       if (box) text = box.innerText
     }
     return clean(text || el.name || el.id, 200)
@@ -86,6 +93,9 @@
     if (el.tagName === 'SELECT') {
       field.kind = 'select'
       field.options = Array.from(el.options).slice(0, 80).map((option) => clean(option.text, 120)).filter(Boolean)
+      // Sprint 94: elenchi lunghi (paesi, prefissi) troncati: l'agente può
+      // scegliere anche un'opzione non elencata, la cerca il browser.
+      field.truncated = el.options.length > 80
       // L'opzione segnaposto ("Select…", valore vuoto) non è una risposta.
       const selected = el.selectedIndex >= 0 ? el.options[el.selectedIndex] : null
       field.value = selected && selected.value !== '' ? clean(selected.text, 120) : ''

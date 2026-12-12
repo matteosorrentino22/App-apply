@@ -135,7 +135,8 @@ class QueueTests(APITestCase):
             data = self.client.post(url + "questions/", {"answers": [{"id": "q1", "answer": "3"}], "save": ["q1"]}, format="json").data
         self.assertEqual(data["status"], "queued")
         application.refresh_from_db()
-        self.assertEqual(application.user_answers, [{"question": "Anni con SAP?", "answer": "3"}])
+        # Sprint 94: con l'etichetta del campo, per non riproporre la domanda.
+        self.assertEqual(application.user_answers, [{"question": "Anni con SAP?", "field": "SAP", "answer": "3"}])
         self.assertIn({"question": "Anni con SAP?", "answer": "3"}, ApplicationAnswers.objects.get(user=self.user).custom_answers)
         # Invio solo da "Pronta da inviare".
         self.assertEqual(self.client.post(url + "send/").status_code, 409)

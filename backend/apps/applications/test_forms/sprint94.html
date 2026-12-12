@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Candidature (modulo finto Sprint 94)</title>
+  <style>
+    .box { position: relative; display: inline-block; width: 24px; height: 24px; }
+    .box input { position: absolute; left: 0; top: 0; width: 24px; height: 24px; margin: 0; }
+    .box .cover { position: absolute; left: 0; top: 0; width: 24px; height: 24px; background: #ccc; z-index: 2; }
+  </style>
+</head>
+<body>
+  <!-- Modulo finto per i test dello Sprint 94: data come <input type="date">,
+       elenco di paesi oltre le 80 opzioni, casella coperta da un elemento
+       grafico che non cambia stato al clic e caricamento del CV che svuota
+       il campo (resta il nome del file), domanda personalizzata con
+       l'etichetta fuori dal contenitore del campo, come in alcuni ATS reali. -->
+  <form id="apply" onsubmit="event.preventDefault(); window.__submitted = (window.__submitted || 0) + 1;">
+    <label for="dob">Date de naissance *</label>
+    <input type="date" id="dob" name="dob" required>
+
+    <label for="country">Country *</label>
+    <select id="country" name="country" required></select>
+
+    <span class="box"><input type="checkbox" id="privacy" name="privacy" required aria-label="J'accepte la politique de confidentialité *"><span class="cover"></span></span>
+
+    <ul>
+      <li class="application-question">
+        <div class="application-label"><div class="text">Are you available to work on a hybrid basis? ✱</div></div>
+        <div class="application-field"><textarea name="cards[abc][field0]" required></textarea></div>
+      </li>
+    </ul>
+
+    <div id="cv-box">
+      <label for="cv">Importer un CV *</label>
+      <input type="file" id="cv" name="cv" required>
+    </div>
+
+    <button type="submit">Envoyer ma candidature</button>
+  </form>
+  <script>
+    const select = document.getElementById('country')
+    select.add(new Option('Select an Option', ''))
+    for (let i = 1; i <= 110; i++) select.add(new Option(`Country ${String(i).padStart(3, '0')}`, `c${i}`))
+    select.add(new Option('Switzerland', 'ch'))
+
+    document.getElementById('cv-box').addEventListener('change', (event) => {
+      if (event.target.type !== 'file' || !event.target.files.length) return
+      const name = event.target.files[0].name
+      const box = document.getElementById('cv-box')
+      box.innerHTML = '<label for="cv2">Importer un CV *</label><input type="file" id="cv2" name="cv" required>'
+      const link = document.createElement('a')
+      link.href = '#'
+      link.textContent = name
+      box.appendChild(link)
+    })
+  </script>
+</body>
+</html>

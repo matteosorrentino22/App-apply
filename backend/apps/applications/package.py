@@ -32,6 +32,9 @@ class Package:
     has_sensitive_consent: bool = False
     language: str = "it"
     extra: dict = field(default_factory=dict)
+    # Sprint 94: domande e campi a cui l'utente ha già risposto per questa
+    # candidatura (l'agente non le ripropone se il campo resta vuoto).
+    answered: frozenset = frozenset()
 
 
 def _months(start, end):
@@ -159,7 +162,10 @@ def build_package(application):
     cover_text = json.dumps(cover_document.content_json, ensure_ascii=False)[:MAX_COVER_CHARS] if cover_document else ""
 
     user_answers = [
-        f"- Domanda: {item.get('question')} → Risposta: {item.get('answer')}" for item in application.user_answers or []
+        f"- Domanda: {item.get('question')}"
+        + (f" (campo: {item['field']})" if item.get("field") and item.get("field") != item.get("question") else "")
+        + f" → Risposta: {item.get('answer')}"
+        for item in application.user_answers or []
     ]
     text = "\n\n".join(
         [
@@ -189,4 +195,10 @@ def build_package(application):
         cover_letter=Document(cover_letter_download_filename(job), cover_bytes) if cover_bytes else None,
         has_sensitive_consent=consent,
         language=user.interface_language or "it",
+        answered=frozenset(
+            label.strip().lower()
+            for item in application.user_answers or []
+            for label in (item.get("question"), item.get("field"))
+            if label and label.strip()
+        ),
     )

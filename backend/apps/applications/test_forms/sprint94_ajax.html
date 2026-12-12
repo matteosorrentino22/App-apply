@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Offre d'emploi (modulo finto Sprint 94)</title>
+</head>
+<body>
+  <!-- Modulo finto per i test dello Sprint 94: annuncio lungo e modulo in
+       fondo, inviato in AJAX; la conferma compare sotto il modulo in un
+       riquadro role="alert", oltre l'estratto del testo della pagina. -->
+  <h1>Chef de projet</h1>
+  <div id="description"></div>
+  <form id="apply">
+    <label for="name">Nom *</label>
+    <input id="name" name="name">
+    <button type="submit">Envoyer la candidature</button>
+    <div id="response" role="alert"></div>
+  </form>
+  <script>
+    const paragraph = 'Nous recherchons une personne motivée pour rejoindre notre équipe et piloter des projets variés. '
+    document.getElementById('description').textContent = paragraph.repeat(60)
+    document.getElementById('apply').addEventListener('submit', (event) => {
+      event.preventDefault()
+      window.__submitted = (window.__submitted || 0) + 1
+      const response = document.getElementById('response')
+      response.textContent = document.getElementById('name').value
+        ? 'Merci pour votre message. Il a été envoyé.'
+        : 'Veuillez remplir le champ obligatoire.'
+    })
+  </script>
+</body>
+</html>

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="de">
+<head><meta charset="utf-8"><title>Bewerbung (modulo finto Sprint 94)</title></head>
+<body>
+  <!-- Modulo finto per i test dello Sprint 94: modulo vero con il widget
+       Turnstile incorporato (servito in locale: il percorso contiene solo il
+       nome del dominio, nessuna richiesta esterna). Non è una pagina di
+       verifica. -->
+  <h1>Sales Manager</h1>
+  <p>Wir suchen eine erfahrene Persönlichkeit für den Ausbau unseres Geschäfts mit Industriekunden in Europa.
+     Sie verantworten Akquise, Angebote und die Zusammenarbeit mit Entwicklung und Produktion.</p>
+  <form>
+    <label>Vorname * <input name="first" required></label>
+    <label>Nachname * <input name="last" required></label>
+    <label>E-Mail * <input type="email" name="mail" required></label>
+    <label>Strasse * <input name="street" required></label>
+    <label>Höchste Ausbildung * <input name="education" required></label>
+    <label>Lebenslauf * <input type="file" name="cv" required></label>
+    <label><input type="checkbox" name="terms" required> Ich akzeptiere die Nutzungsbedingungen und die Datenschutzerklärung *</label>
+    <iframe src="/challenges.cloudflare.com/turnstile.html" width="300" height="65"></iframe>
+    <button type="submit">Bewerbung senden</button>
+  </form>
+  <p>Fragen zur Stelle beantwortet Ihnen gerne unser Personalteam. Wir freuen uns auf Ihre Bewerbung mit Lebenslauf,
+     Motivationsschreiben und Zeugnissen. Bitte geben Sie auch Ihre Gehaltsvorstellung und den frühesten Eintrittstermin an.
+     Ihre Daten werden vertraulich behandelt und ausschliesslich für das Bewerbungsverfahren verwendet.</p>
+</body>
+</html>
