@@ -59,7 +59,7 @@ Annuncio finto in locale con modulo, 10 immagini JPEG 1920×1080 e 4 font (25,5 
 Su un portale reale pesante il risparmio dipende dalle immagini della pagina; il limite del container (1300 MB) e la soglia di memoria libera (1400 MB) restano invariati.
 
 ### Risposte standard dell'account di prova (solo dati di produzione)
-Corrette a mano nel database di produzione, solo per l'account Executive di prova del committente (nessun dato nel repository): indirizzo con via, CAP, città e paese nei campi giusti; tolte due risposte personalizzate salvate per sbaglio durante la prova (un "Country Code" e un "Country" sbagliati); prefisso del telefono indicato come risposta personalizzata. Procedura generica in `DEPLOY.md` §7.8.
+Corrette a mano nel database di produzione, solo per l'account Executive di prova del committente (nessun dato nel repository): indirizzo con via (campo Indirizzo), CAP e regione (risposte personalizzate già presenti), città e paese nel profilo (gli stessi campi che l'agente legge come "Città" e "Paese"; valgono anche per i CV generati da qui in poi); tolte due risposte personalizzate salvate per sbaglio durante la prova (un "Country Code" e un "Country" sbagliati); prefisso del telefono indicato come risposta personalizzata. Procedura generica in `DEPLOY.md` §7.8.
 
 ## Proposte non implementate (da decidere)
 - **OTP** con la sessione aperta (sopra).
@@ -73,6 +73,12 @@ Corrette a mano nel database di produzione, solo per l'account Executive di prov
 - **e2e** (stack usa e getta con la produzione accesa, backend dell'immagine di produzione con il codice del branch, dev server Vite, Chromium, un worker): `applications.spec.js` **8/8**, compreso il nuovo test "È arrivata l'email di conferma?" (stato finto `manual_unverified`).
 - **Lint** (`oxlint src e2e`): 0 errori (9 avvisi già presenti). **Build** Vite: ok.
 - **Memoria**: misura sopra (script usa e getta, non nel repository).
+
+## Rilascio (2026-12-12)
+- Prima: nessuna raccolta (sabato, nessun task Celery attivo, nessuna richiesta di scrittura nell'ultima mezz'ora), nessuna candidatura o ricerca del modulo in corso; backup locale del database e dei file (`backup_database`, `db-2026-12-12.dump`); tag `pre-sprint94` delle immagini `web`, `worker`, `worker-apply`, `beat`, `frontend-build`; correzione dei dati dell'account di prova (sopra) dopo il backup.
+- Fast-forward di `main` al commit 9f6f42c; build una alla volta di `web`, `worker`, `worker-apply`, `beat`, poi `frontend-build`; `up -d` alle 11:10 UTC (tutti i servizi ricreati tranne `db`, `redis` e `caddy`, invariati).
+- Dopo: migrazione `applications/0007_sprint94_not_received` applicata; `worker-apply` pronto con `find_form_link` e `run_application`; tutti i container da `docker-compose.prod.yml` con le immagini nuove; home, `/api/legal/` e login dell'Admin 200 (le API autenticate 401 senza token, come atteso); il bundle servito contiene la nuova chiamata `not-received/`; nessun errore nei log di `web`, `worker`, `worker-apply`, `beat` e `caddy`. Le candidature ferme della prova sono invariate (nessuna in coda o in compilazione); quella in "invio non confermato" mostra la domanda sull'email di conferma.
+- Nessuna candidatura reale rilanciata.
 
 ## Cosa manca
 - OTP con la sessione aperta e le altre proposte sopra.
