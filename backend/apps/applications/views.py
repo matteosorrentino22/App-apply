@@ -113,7 +113,10 @@ class JobApplicationView(APIView):
         application = get_object_or_404(JobApplication, job=self._job(request, pk))
         if application.status == JobApplication.Status.SUBMITTING:
             return Response({"detail": _("L'invio è in corso: aspetta qualche minuto.")}, status=status.HTTP_409_CONFLICT)
-        services.remove_application(application)
+        try:
+            services.remove_application(application)
+        except services.SendLocked as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -209,6 +212,13 @@ class ApplicationRetryView(_AgentActionView):
     def action(self, request, application):
         return services.retry(application)
 
+
+class ApplicationNotReceivedView(_AgentActionView):
+    """Sprint 94: "È arrivata l'email di conferma?" → No (dopo un invio non
+    confermato). Il Sì è `submitted/`."""
+
+    def action(self, request, application):
+        return services.confirmation_not_received(application)
 
 
 class ApplicationFormLinkView(_AgentActionView):

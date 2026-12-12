@@ -33,6 +33,12 @@ export function confirmApplicationSubmitted(jobId) {
   return apiFetch(`/api/jobs/${jobId}/application/submitted/`, { method: 'POST' })
 }
 
+// Sprint 94: "È arrivata l'email di conferma?" → No (il Sì è
+// confirmApplicationSubmitted).
+export function confirmApplicationNotReceived(jobId) {
+  return apiFetch(`/api/jobs/${jobId}/application/not-received/`, { method: 'POST' })
+}
+
 export function fetchApplicationAnswers() {
   return apiFetch('/api/application-answers/')
 }

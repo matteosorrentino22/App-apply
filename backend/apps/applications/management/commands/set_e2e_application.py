@@ -12,7 +12,7 @@ from apps.jobs.models import Job
 # per gli e2e delle schermate (nessun browser, nessuna AI, nessun modulo
 # reale). Solo con DEBUG=True. Sprint 92: anche gli stati della ricerca del
 # link al modulo (in ricerca, in controllo, trovato, serve il link, a mano
-# con account).
+# con account). Sprint 94: invio non confermato.
 
 SUMMARY = [
     {"key": "text:salary", "label": "RAL attesa", "value": "[RAL ATTESA]", "source": "answers", "kind": "fill"},
@@ -46,6 +46,11 @@ LINK_STATES = {
     "manual_blocked_posting": {"status": "manual_required", "link_state": "done", "form_url": POSTING_URL,
                                "form_host": "careers.example-company.example", "form_system": "", "reason": "site_blocked",
                                "link_kind": "posting", "careers_url": ""},
+    # Sprint 94: invio partito ma non confermato dal sito ("È arrivata l'email
+    # di conferma?").
+    "manual_unverified": {"status": "manual_required", "link_state": "done", "form_url": FORM_URL,
+                          "form_host": "careers.example-ats.example", "form_system": "", "reason": "submit_unverified",
+                          "link_kind": "form", "careers_url": ""},
 }
 
 
@@ -58,7 +63,7 @@ class Command(BaseCommand):
         parser.add_argument("--status", required=True, choices=[
             "queued", "queued_later", "running", "needs_input", "ready_to_submit", "failed",
             "link_searching", "link_checking", "link_found", "needs_link", "manual_account",
-            "needs_link_site", "manual_blocked_posting",
+            "needs_link_site", "manual_blocked_posting", "manual_unverified",
         ])
 
     def handle(self, *args, **options):

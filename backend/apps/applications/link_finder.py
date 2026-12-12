@@ -88,6 +88,23 @@ CHALLENGE_MARKERS_JS = """() => Boolean(document.querySelector(
 WIDGET_MARKER_JS = """() => Boolean(document.querySelector('iframe[src*="challenges.cloudflare.com"]'))
   && !document.querySelector('input:not([type="hidden"]), textarea, select')"""
 SHORT_PAGE = 800
+# Sprint 94: pagine di errore o di manutenzione (mai link del modulo). Il
+# testo conta solo su una pagina breve: "maintenance" da solo può essere il
+# titolo di un annuncio.
+ERROR_PATH_RE = re.compile(
+    r"maintenance[-_]?page|/maintenance(\.html?)?/?$|/(404|410|500|502|503|error|errors)(\.html?|\.aspx?)?/?$|/page-?not-?found",
+    re.I,
+)
+ERROR_TEXT_RE = re.compile(
+    r"under maintenance|scheduled maintenance|maintenance (mode|in progress|work)|down for maintenance|"
+    r"currently (undergoing|performing) (scheduled )?maintenance|wartungsarbeiten|wartungsmodus|"
+    r"en (cours de )?maintenance|in manutenzione|manutenzione (programmata|in corso)|"
+    r"temporarily unavailable|currently unavailable|service unavailable|vorübergehend nicht (verfügbar|erreichbar)|"
+    r"temporairement (indisponible|inaccessible)|temporaneamente non disponibile|"
+    r"page not found|page (you requested |you are looking for )?(could not be found|does not exist|doesn't exist)|"
+    r"seite (wurde )?nicht gefunden|page introuvable|pagina non trovata|\b(error|fehler|erreur|errore) 404\b|^\s*404\b",
+    re.I,
+)
 # Attesa sui 429 e sulle pagine di verifica: Retry-After entro questi limiti.
 RETRY_MIN_SECONDS = 10
 RETRY_MAX_SECONDS = 30
@@ -605,6 +622,26 @@ class LinkFinder:
             return "HTTP 429"
         if status in (403, 429) and short and DENIED_RE.search(f"{title} {text}"):
             return f"HTTP {status}: accesso negato"
+        return ""
+
+    def _error_page(self):
+        """Sprint 94: la pagina attuale è di errore o di manutenzione
+        (HTTP 404/410/5xx, indirizzo o testo breve tipici). "" se no."""
+        status = self.session.document_status
+        if status in (404, 410) or (status and status >= 500):
+            return f"HTTP {status}"
+        page = self.session.page
+        if ERROR_PATH_RE.search(urlsplit(page.url or "").path or ""):
+            return "indirizzo " + (urlsplit(page.url).path or "")[:80]
+        try:
+            text = page.inner_text("body", timeout=3000)[:3000]
+            title = page.title() or ""
+        except Exception:
+            return ""
+        if len(" ".join(text.split())) < SHORT_PAGE:
+            match = ERROR_TEXT_RE.search(title) or ERROR_TEXT_RE.search(text)
+            if match:
+                return f'testo "{match.group(0)[:40]}"'
         return ""
 
     def _blocked_state(self):
@@ -1136,6 +1173,15 @@ class LinkFinder:
         start = self.session.page.url
         if start in ("", "about:blank"):
             start = posting_url
+        # Sprint 94: mai una pagina di errore o di manutenzione come link: se
+        # lo è già l'annuncio (anche dopo un reindirizzamento) resta il link
+        # di partenza, da fare a mano.
+        error = self._error_page()
+        if error:
+            result.outcome, result.url, result.link_kind = "unreadable", posting_url[:2000], "posting"
+            result.system = ats_name((urlsplit(posting_url).hostname or "").lower())
+            self._note(f"pagina di errore o manutenzione: {error}")
+            return
         state = ""
         for hop in range(MAX_APPLY_HOPS + 1):
             snap = self._snapshot()
@@ -1170,7 +1216,12 @@ class LinkFinder:
                 break
             self._close_cookies()
         url = self.session.page.url
-        if state == "blocked":
+        error = "" if state == "blocked" else self._error_page()
+        if error:
+            # Dopo "Candidati": il link è l'annuncio, da fare a mano.
+            result.outcome, result.url, result.link_kind = "unreadable", start[:2000], "posting"
+            self._note(f"pagina di errore o manutenzione dopo 'Candidati': {error}")
+        elif state == "blocked":
             result.outcome, result.url, result.link_kind = "blocked", start[:2000], "posting"
         elif state == "account" and ats_name((urlsplit(url).hostname or "").lower()) == "Workday":
             # Workday senza opzione ospite: il link è quello dell'annuncio

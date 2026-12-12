@@ -1,6 +1,6 @@
 # Sprint 94 — Prova delle candidature automatiche e correzioni piccole
 
-> **Periodo:** 2026-12-12 · **Branch:** `sprint-94-prova-candidature` (da `main` al commit cc14cdd, dopo il rilascio dello Sprint 93) · **Stato:** prova fatta in produzione; correzioni piccole sul branch, **non rilasciate** (merge e deploy solo dopo l'OK del committente).
+> **Periodo:** 2026-12-12 · **Branch:** `sprint-94-prova-candidature` (da `main` al commit cc14cdd, dopo il rilascio dello Sprint 93) · **Stato:** prova fatta in produzione; correzioni piccole e, con l'OK del committente, blocco del doppio invio, memoria, iframe e pagine di errore; **rilasciato** il 2026-12-12 (sezione "Rilascio").
 
 ## Input
 Il committente ha chiesto di portare avanti una per una, con l'agente di produzione (coda `worker-apply`, una alla volta, col controllo della memoria), tutte le candidature "Da fare" dell'account Executive di prova (prima quelle col bollino Automatica, poi Serve il link e Da fare a mano, esclusi gli Easy Apply), con l'autorizzazione a inviarle, raccogliendo tutti i problemi. Regole della prova: domande neutre scelte da Claude Code, domande di fatto solo da profilo, CV e risposte standard (mai fatti inventati), OTP inseriti dal committente, nessun aggiramento dei blocchi anti-bot, nessun account o login sui portali, correzioni solo piccole e sicure su questo branch. Prima di tutto la verifica del bug dell'OTP (il sito ne chiede un secondo).
@@ -38,19 +38,43 @@ Agente e browser (`agent.py`, `browser.py`, `snapshot.js`, `package.py`, `servic
 
 CV (`apps/cv/tasks.py`): dopo un CV generato in background la candidatura parte subito (il segnale sul CV arrivava quando il job era ancora "in generazione"; prima partiva solo alla successiva apertura della lista).
 
-## Proposte non implementate (da decidere dopo il report)
+## Seconda parte: completamento prima del rilascio (richiesta del committente)
+Dopo il report il committente ha chiesto, prima del rilascio: il blocco del doppio invio, il blocco di immagini, font e media con la misura della memoria, il modulo in un iframe di qualsiasi ATS nella pagina dell'annuncio, nessuna pagina di errore o manutenzione come link del modulo, test sui siti finti; poi la correzione delle sue risposte standard in produzione (solo dati, mai nel repository) e il rilascio se tutti i test sono verdi. Nessuna candidatura reale rilanciata: le candidature ferme restano come sono e la seconda prova si farà su job nuovi.
+
+1. **Blocco del doppio invio** (`services.py`, `tasks.py`, `views.py`, migrazione `applications/0007_sprint94_not_received`): dopo un invio non confermato (`manual_required`/`submit_unverified`) la candidatura non si compila né si invia di nuovo (messa in coda, invio, "Usa questo link" anche con un link incollato di nuovo, "Riprova", rimozione: 409 "Prima dicci se è arrivata l'email di conferma dell'azienda.") finché l'utente non risponde a **"È arrivata l'email di conferma?"**: **Sì** → Inviata e job in "Candidatura fatta" (`submitted/`, come prima); **No** → Non riuscita con il motivo nuovo `not_received` ("l'email di conferma non è arrivata. Puoi riprovare…") e "Riprova" rimette in coda (nuova compilazione e nuova conferma prima dell'invio). Stessa regola se il job è già "Candidatura fatta" (anche segnato a mano): niente partenza automatica, 409 "Questa candidatura risulta già inviata." e un task già in coda la segna Inviata senza aprire il browser (`already_sent`). La rimozione è bloccata perché una candidatura nuova sullo stesso job ripartirebbe da capo: è così che nella prova c'è stato il secondo invio.
+2. **Memoria** (`browser.py`): nella ricerca del link e nella compilazione il browser blocca anche **immagini e font** (oltre a media, websocket, eventsource, manifest); script, AJAX, pagine e i file caricati nel modulo passano. Misura sotto.
+3. **Modulo in un iframe di qualsiasi ATS** (`browser.py`): nella compilazione un iframe di primo livello della pagina dell'annuncio (già su un dominio permesso) può venire da un host pubblico qualunque, sempre con il blocco SSRF e gli indirizzi interni bloccati; esclusi captcha, pubblicità, video, social, chat e banner dei cookie (`EMBED_BLOCKLIST`); l'iframe entra nella pagina letta dall'agente solo se contiene un modulo (almeno due campi visibili o un campo file). La pagina principale resta sui domini del modulo; un reindirizzamento dentro un iframe non allarga più i domini permessi.
+4. **Pagine di errore o di manutenzione** (`link_finder.py`): mai salvate come link del modulo. Se l'annuncio (anche dopo un reindirizzamento, es. un portale in manutenzione) o la pagina dopo "Candidati" è una pagina di errore (HTTP 404/410/5xx, indirizzo tipo `maintenance-page`, `/404`, `/error`, o testo breve tipo "scheduled maintenance", "Wartungsarbeiten", "page not found", "pagina non trovata") l'esito è `unreadable` con il link di partenza (`posting`): Da fare a mano, l'utente può incollare di nuovo il link più tardi. Un annuncio "Maintenance Manager" non è una pagina di manutenzione (il testo conta solo su pagine brevi).
+
+Interfaccia (PWA): nella candidatura "Da fare a mano" con invio non confermato il riquadro **"È arrivata l'email di conferma?"** con "Sì, è arrivata" / "No, non è arrivata" e "Vedi la pagina dopo l'invio" (screenshot), al posto delle azioni dell'invio a mano e senza "Rimuovi"; nella lista il suggerimento "è arrivata l'email di conferma?" e lo swipe "Rimuovi" risponde con lo stesso invito. Non riuscita con `not_received` ha il suo testo.
+
+### Memoria di Chromium prima e dopo (misura del 2026-12-12)
+Annuncio finto in locale con modulo, 10 immagini JPEG 1920×1080 e 4 font (25,5 MB in tutto), Chromium headless della stessa immagine di produzione in un container usa e getta; PSS di tutti i processi di Chromium dopo il caricamento, lo scorrimento fino in fondo e la lettura del modulo, 3 prove per lato:
+
+| | prova 1 | prova 2 | prova 3 | mediana |
+|---|---|---|---|---|
+| prima (solo media bloccati) | 340 MB | 339 MB | 332 MB | **339 MB** |
+| dopo (immagini e font bloccati) | 187 MB | 188 MB | 188 MB | **188 MB** (−151 MB, −45%) |
+
+Su un portale reale pesante il risparmio dipende dalle immagini della pagina; il limite del container (1300 MB) e la soglia di memoria libera (1400 MB) restano invariati.
+
+### Risposte standard dell'account di prova (solo dati di produzione)
+Corrette a mano nel database di produzione, solo per l'account Executive di prova del committente (nessun dato nel repository): indirizzo con via, CAP, città e paese nei campi giusti; tolte due risposte personalizzate salvate per sbaglio durante la prova (un "Country Code" e un "Country" sbagliati); prefisso del telefono indicato come risposta personalizzata. Procedura generica in `DEPLOY.md` §7.8.
+
+## Proposte non implementate (da decidere)
 - **OTP** con la sessione aperta (sopra).
-- **Doppio invio dopo "invio non confermato"**: oggi da "Da fare a mano · invio da controllare" si può incollare un link o rifare la ricerca e l'agente arriva di nuovo a "Pronta da inviare". Proposta: dopo un clic d'invio partito, nuova compilazione solo dopo la risposta dell'utente a "È arrivata l'email di conferma?".
-- **Memoria**: Chromium chiuso dal kernel (limite di `worker-apply` 1300 MB) su un portale carriere pesante; con le sessioni di Claude Code aperte sul VPS la memoria libera resta spesso sotto la soglia di 1400 MB e le candidature aspettano. Proposte: bloccare immagini e font nella compilazione, limite del container più alto o soglia rivista, misura su Langfuse/dmesg.
+- **Memoria**: limite del container o soglia rivisti, misura su Langfuse/dmesg (il blocco di immagini e font è fatto, sopra).
 - **Validazione dei portali Phenom** ("Email is required" con il campo pieno): uscire dal campo (blur) dopo la compilazione.
 - **Radio senza etichetta** nei portali Phenom ("jsqData"): etichetta dal contenitore della domanda.
 - **Annuncio chiuso**: motivo dedicato invece di "Modulo non compilabile".
-- **Pagina di manutenzione** salvata come `form_url`: non salvare pagine di errore o manutenzione come link del modulo.
 
 ## Verifica
-- **Backend:** 645 test Django, tutti verdi (immagine di produzione con il codice del branch montato, `-e DJANGO_DEBUG=true -e REGISTRATION_INVITE_CODE=`, PostgreSQL usa e getta su una rete dedicata, rimossi a fine prova); 10 nuovi. Nuovi test in `test_sprint94.py` solo con moduli finti in locale (`test_forms/sprint94*.html`): data, menu oltre le 80 opzioni, casella coperta, CV tolto dal campo, domanda personalizzata, invio dopo l'analisi del CV con il campo svuotato e ricompilato, conferma AJAX in fondo a una pagina lunga (e un errore nello stesso riquadro), link in una nuova scheda, widget Turnstile dentro e fuori un modulo, giro di domande, menu troncati in domande a testo, etichetta del campo nelle risposte.
-- Nessun sito reale nei test.
+- **Backend:** 652 test Django, tutti verdi il 2026-12-12 (immagine di produzione con il codice del branch montato, `-e DJANGO_DEBUG=true -e REGISTRATION_INVITE_CODE=`, PostgreSQL usa e getta su una rete dedicata, rimossi a fine prova); 17 in `test_sprint94.py` (10 della prima parte, 7 nuovi: 4 del blocco del doppio invio, 1 dell'iframe con immagini e font bloccati, 2 delle pagine di errore). `makemigrations --check`: nessuna differenza. Solo moduli e siti finti in locale (`test_forms/sprint94*.html`, un secondo server su 127.0.0.2 come ATS "estraneo", il sito finto di `test_sprint93`): mai siti reali.
+- **e2e** (stack usa e getta con la produzione accesa, backend dell'immagine di produzione con il codice del branch, dev server Vite, Chromium, un worker): `applications.spec.js` **8/8**, compreso il nuovo test "È arrivata l'email di conferma?" (stato finto `manual_unverified`).
+- **Lint** (`oxlint src e2e`): 0 errori (9 avvisi già presenti). **Build** Vite: ok.
+- **Memoria**: misura sopra (script usa e getta, non nel repository).
 
 ## Cosa manca
-- Decisione del committente sulle correzioni e sulle proposte; poi merge, deploy e una nuova prova sulle candidature ferme.
-- Conferma dell'invio su Lever (email dell'azienda).
+- OTP con la sessione aperta e le altre proposte sopra.
+- Seconda prova delle candidature reali su job nuovi aggiunti dal committente (le candidature ferme della prima prova restano come sono).
+- Conferma dell'invio su Lever: la candidatura è in "invio non confermato" e mostra la domanda "È arrivata l'email di conferma?".

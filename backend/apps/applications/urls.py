@@ -11,6 +11,7 @@ from .views import (
     ApplicationCoverLetterSkipView,
     ApplicationCvView,
     ApplicationListView,
+    ApplicationNotReceivedView,
     ApplicationSubmittedView,
     JobApplicationView,
 )
@@ -22,6 +23,8 @@ urlpatterns = [
     path("jobs/<int:pk>/application/cv/", ApplicationCvView.as_view(), name="job-application-cv"),
     path("jobs/<int:pk>/application/cover-letter/skip/", ApplicationCoverLetterSkipView.as_view(), name="job-application-cover-skip"),
     path("jobs/<int:pk>/application/submitted/", ApplicationSubmittedView.as_view(), name="job-application-submitted"),
+    # Sprint 94: "È arrivata l'email di conferma?" → No.
+    path("jobs/<int:pk>/application/not-received/", ApplicationNotReceivedView.as_view(), name="job-application-not-received"),
     # Sprint 91: agente.
     path("jobs/<int:pk>/application/questions/", ApplicationQuestionsView.as_view(), name="job-application-questions"),
     path("jobs/<int:pk>/application/send/", ApplicationSendView.as_view(), name="job-application-send"),

@@ -15,7 +15,7 @@ from django.db import close_old_connections, transaction
 from django.utils import timezone, translation
 from django.utils.translation import gettext_lazy
 
-from apps.jobs.models import RunLog
+from apps.jobs.models import Job, RunLog
 
 from .models import JobApplication
 
@@ -148,6 +148,11 @@ def run_application(self, application_id):
         return None
     if application.status == Status.QUEUED and application.run_date and application.run_date > timezone.localdate():
         return None
+    if application.job.status == Job.Status.APPLICATION_DONE:
+        # Sprint 94: job già inviato (anche segnato a mano): nessuna
+        # compilazione né clic d'invio.
+        _finish(application, Status.SUBMITTED, submitted_at=application.submitted_at or application.job.date_application_done or timezone.now())
+        return "already_sent"
 
     free = free_memory_mb()
     if free is not None and free < settings.APPLY_MIN_FREE_MEMORY_MB:

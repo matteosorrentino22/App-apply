@@ -126,6 +126,11 @@ Codice dello Sprint 91: `pages/applications/AgentViews.jsx` (`AgentProgress`, `Q
 - in **Serve il link** senza sito carriere noto restano i tre passi "Come trovarlo" dello Sprint 92, con i testi nuovi in alto e sul campo ("Link dell'annuncio o del modulo" e la riga "Va bene sia la pagina dell'annuncio…"); l'icona del riquadro **Sito dell'azienda** è `Building2` di lucide; "oppure apri l'annuncio su LinkedIn" è un pulsante di testo piccolo, visibile solo se c'è il link dell'annuncio;
 - **senza mockup:** "Da fare a mano" con il link all'annuncio (sito che blocca dopo averlo trovato) usa la schermata dello Sprint 92 con il testo "Abbiamo trovato l'annuncio: aprilo e copia da qui quello che ti chiede" e il pulsante "Apri l'annuncio sul sito dell'azienda"; stesso schema per i motivi nuovi "annuncio non leggibile" e "certificato del sito non verificabile" e per Workday con account ("Abbiamo trovato l'annuncio: aprilo e tocca Candidati").
 
+### Sprint 94 — Doppio invio dopo un invio non confermato (**implementato** nello Sprint 94, senza mockup)
+
+- **senza mockup:** nella candidatura Da fare a mano con motivo "invio non confermato" (`submit_unverified`) un `Banner` `note` (`data-testid="application-confirm-email"`) sostituisce il riquadro del motivo, le azioni dell'invio a mano e "Rimuovi": titolo in grassetto **"È arrivata l'email di conferma?"**, il testo "Abbiamo premuto Invia, ma il sito non ha mostrato una conferma. Controlla la tua email (anche lo spam): finché non rispondi, questa candidatura non viene compilata né inviata di nuovo.", i pulsanti **"Sì, è arrivata"** (primario) e **"No, non è arrivata"** (secondario) e il link "Vedi la pagina dopo l'invio" allo screenshot. Dopo "No" la candidatura è Non riuscita con il testo "l'email di conferma non è arrivata. Puoi riprovare…" e i pulsanti di sempre (Riprova, La faccio a mano); toast "Ok: puoi riprovare o farla a mano.";
+- nella lista il suggerimento della card è "è arrivata l'email di conferma?" e lo swipe "Rimuovi" non toglie la card ma mostra il toast "Prima dicci se è arrivata l'email di conferma.".
+
 ## 5. Accesso, onboarding, legale
 | Mockup | Codice | Cosa cambia |
 |---|---|---|

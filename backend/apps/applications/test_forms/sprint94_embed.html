@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Product Manager (annuncio finto Sprint 94)</title>
+  <style>
+    @font-face { font-family: Finto; src: url(/sprint94_font.woff2) format("woff2"); }
+    body { font-family: Finto, sans-serif; }
+  </style>
+  <script src="/sprint94_embed.js"></script>
+</head>
+<body>
+  <!-- Annuncio finto per i test dello Sprint 94: il modulo è in un iframe di
+       un ATS non in elenco (un altro host locale), accanto a un video incorporato; la
+       pagina ha immagini e un font, che il browser non deve scaricare. -->
+  <h1>Product Manager</h1>
+  <img src="/sprint94_big.png" alt="Ufficio" width="800" height="400">
+  <p>Join our team. Apply below.</p>
+  <iframe id="video" width="560" height="315" title="Video"></iframe>
+  <iframe id="ats" width="800" height="600" title="Application form"></iframe>
+  <script>
+    document.getElementById('video').src = 'http://player.vimeo.com:' + location.port + '/sprint94_embed_form.html'
+    document.getElementById('ats').src = 'http://' + new URLSearchParams(location.search).get('ats') + '/sprint94_embed_form.html'
+  </script>
+</body>
+</html>

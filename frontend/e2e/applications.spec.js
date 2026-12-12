@@ -341,3 +341,43 @@ test('Executive: Aggiorna, Serve il link con il sito e annuncio bloccato (stati 
   await expect(page.getByTestId('application-manual-reason')).toContainText('Abbiamo trovato l’annuncio')
   await expect(page.getByTestId('open-company-form')).toHaveText('Apri l’annuncio sul sito dell’azienda')
 })
+
+test('Executive: "È arrivata l’email di conferma?" dopo un invio non confermato (stati finti, Sprint 94)', async ({ page, request, baseURL }) => {
+  test.setTimeout(120000)
+  const email = await loginSeeded(page, request, baseURL, 'executive')
+  python(['set_e2e_application', email, 'Project Manager', '--status=manual_unverified'])
+  python(['set_e2e_application', email, 'Backend Developer', '--status=manual_unverified'])
+
+  // Lista: il suggerimento e lo swipe "Rimuovi" che non toglie la card.
+  await page.goto('/applications')
+  const card = (title) => page.getByTestId('application-card').filter({ hasText: title })
+  await expect(card('Backend Developer')).toContainText('è arrivata l’email di conferma?')
+  const row = page.locator('[data-testid="swipe-row"]', { hasText: 'Backend Developer' })
+  const box = await row.boundingBox()
+  await page.mouse.move(box.x + box.width - 20, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x - 120, box.y + box.height / 2, { steps: 10 })
+  await page.mouse.up()
+  await expect(page.getByRole('status').filter({ hasText: 'Prima dicci se è arrivata l’email di conferma.' })).toBeVisible()
+  await expect(card('Backend Developer')).toBeVisible()
+
+  // Dettaglio: la domanda al posto dell'invio a mano, senza "Rimuovi".
+  await card('Project Manager').getByRole('link', { name: 'Project Manager' }).click()
+  const question = page.getByTestId('application-confirm-email')
+  await expect(question).toContainText('È arrivata l’email di conferma?')
+  await expect(question).toContainText('finché non rispondi, questa candidatura non viene compilata né inviata di nuovo')
+  await expect(page.getByRole('button', { name: 'Rimuovi dalle candidature' })).toHaveCount(0)
+  await expect(page.getByTestId('action-send')).toHaveCount(0)
+
+  // No → Non riuscita con il suo testo e "Riprova".
+  await page.getByTestId('confirm-email-no').click()
+  await expect(page.getByTestId('application-status')).toHaveText('Non riuscita')
+  await expect(page.getByTestId('application-failed')).toContainText('l’email di conferma non è arrivata')
+  await expect(page.getByRole('button', { name: 'Riprova', exact: true })).toBeVisible()
+
+  // Sì → Inviata.
+  await page.goto('/applications')
+  await card('Backend Developer').getByRole('link', { name: 'Backend Developer' }).click()
+  await page.getByTestId('confirm-email-yes').click()
+  await expect(page.getByTestId('application-status')).toHaveText('Inviata')
+})

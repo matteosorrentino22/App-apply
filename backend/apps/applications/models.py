@@ -137,6 +137,9 @@ class JobApplication(models.Model):
         UNSUPPORTED = "unsupported", "Modulo non compilabile"
         CANCELLED = "cancelled", "Annullata dall'utente"
         SUBMIT_UNVERIFIED = "submit_unverified", "Invio non confermato dal sito"
+        # Sprint 94: dopo un invio non confermato l'utente dice che l'email di
+        # conferma non è arrivata: la candidatura si può riprovare.
+        NOT_RECEIVED = "not_received", "Email di conferma non arrivata"
         SERVER_BUSY = "server_busy", "Server occupato per 24 ore"
         LIMIT = "limit", "Rete di sicurezza superata"
         ERROR = "error", "Errore tecnico"

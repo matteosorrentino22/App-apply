@@ -4,6 +4,7 @@ import { ChevronRight, ListChecks, Lock, RefreshCw, Send, Trash2 } from 'lucide-
 import { useAuth } from '../../auth/AuthContext'
 import { useLanguage } from '../../i18n/LanguageContext'
 import { createApplication, deleteApplication, fetchApplications } from '../../api/applications'
+import { ApiError } from '../../api/client'
 import { hasApplications } from '../../utils/plan'
 import { formatShortDate } from '../../utils/date'
 import { useToast } from '@/components/ToastProvider'
@@ -14,7 +15,7 @@ import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { FilterPill } from '@/components/ui/pill'
 import { Spinner } from '@/components/ui/spinner'
-import { FILTERS, STATUS_BADGE, agentWorking, isSent, linkSearching } from './applicationStatus'
+import { FILTERS, STATUS_BADGE, agentWorking, awaitingConfirmation, isSent, linkSearching } from './applicationStatus'
 import { AutomaticBadge } from './LinkViews'
 
 // Sezione Candidature (Sprint 90–91, SPEC-DELTA A29–A32, mockup
@@ -185,11 +186,16 @@ function ExecutiveView() {
   }, [visibleDoc])
 
   async function handleRemove(application) {
+    // Sprint 94: dopo un invio non confermato prima la risposta sull'email.
+    if (awaitingConfirmation(application)) {
+      showToast(t('applications.confirmEmailFirst'))
+      return
+    }
     setData((current) => ({ ...current, applications: current.applications.filter((item) => item.id !== application.id) }))
     try {
       await deleteApplication(application.job.id)
-    } catch {
-      showToast(t('common.genericError'))
+    } catch (err) {
+      showToast(err instanceof ApiError && err.data?.detail ? err.data.detail : t('common.genericError'))
       load()
       return
     }

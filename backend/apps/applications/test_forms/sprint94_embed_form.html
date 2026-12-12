@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Apply (modulo finto Sprint 94 in iframe)</title>
+</head>
+<body>
+  <form id="apply">
+    <label for="name">Full name *</label>
+    <input id="name" name="name" required>
+    <label for="email">Email *</label>
+    <input id="email" name="email" type="email" required>
+    <label for="cv">Resume/CV</label>
+    <input type="file" id="cv" name="cv">
+    <button type="submit">Submit application</button>
+  </form>
+  <script>
+    document.getElementById('apply').addEventListener('submit', (event) => {
+      event.preventDefault()
+      const file = document.getElementById('cv').files[0]
+      window.__sent = { name: document.getElementById('name').value, cv: file ? file.name : '' }
+      document.body.innerHTML = '<h1>Thank you for applying!</h1>'
+    })
+  </script>
+</body>
+</html>

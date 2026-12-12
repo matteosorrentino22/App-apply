@@ -58,7 +58,26 @@ ATS_NAMES = {
 HOST_RESOLVER_RULES = ",".join(
     f"MAP {name} ~NOTFOUND" for name in ("db", "redis", "web", "worker", "worker-apply", "beat", "caddy", "frontend", "localhost")
 )
-BLOCKED_RESOURCES = {"media", "websocket", "eventsource", "manifest"}
+# Sprint 94: anche immagini e font, per la memoria di Chromium (script,
+# AJAX e i file caricati nel modulo passano).
+BLOCKED_RESOURCES = {"image", "font", "media", "websocket", "eventsource", "manifest"}
+# Sprint 94: un iframe nella pagina dell'annuncio può contenere il modulo di
+# un ATS qualunque, ma non captcha, pubblicità, video, social, chat o banner
+# dei cookie.
+EMBED_BLOCKLIST = (
+    "google.com", "gstatic.com", "googleapis.com", "recaptcha.net", "hcaptcha.com", "cloudflare.com",
+    "doubleclick.net", "googlesyndication.com", "googletagmanager.com", "google-analytics.com",
+    "youtube.com", "youtube-nocookie.com", "vimeo.com", "facebook.com", "facebook.net", "twitter.com", "x.com",
+    "linkedin.com", "instagram.com", "tiktok.com", "intercom.io", "zendesk.com", "zdassets.com", "tawk.to",
+    "crisp.chat", "livechatinc.com", "hubspot.com", "cookiebot.com", "usercentrics.eu", "onetrust.com",
+    "cookielaw.org", "trustarc.com", "didomi.io", "hotjar.com", "maps.google.com", "openstreetmap.org",
+)
+FORM_LIKE_JS = """() => {
+  const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
+  const fields = Array.from(document.querySelectorAll('input, textarea, select')).filter((el) =>
+    !['hidden', 'submit', 'button', 'reset', 'image', 'search'].includes((el.type || '').toLowerCase()) && visible(el))
+  return fields.length >= 2 || Boolean(document.querySelector('input[type=file]'))
+}"""
 THANKS_RE = re.compile(
     r"thank you|thanks for applying|application (has been )?(received|submitted)|we('| ha)ve received|"
     r"grazie per (la tua|aver)|candidatura (è stata )?(inviata|ricevuta)|abbiamo ricevuto|"
@@ -133,6 +152,10 @@ class FormSession:
         self.document_status = None
         self.document_headers = {}
         self.blocked = []
+        # Sprint 94: host degli iframe accettati (modulo di un ATS qualunque
+        # nella pagina dell'annuncio) e quelli che sembrano un modulo.
+        self.embedded_hosts = set()
+        self._embedded_forms = set()
         # Sprint 93: host con la catena del certificato incompleta e come
         # sono stati aperti ({host: (modo, contesto)}), con le note per Admin.
         self.tls_hosts = {}
@@ -217,20 +240,39 @@ class FormSession:
             return request_allowed(url)
         return request_allowed(url) and (host_matches(host, self.allowed_domains) or host in _allowed_private_hosts())
 
+    def _embed_allowed(self, request, host):
+        """Sprint 94: iframe di primo livello nella pagina dell'annuncio (già
+        su un dominio permesso), su un host pubblico che non sia un widget.
+        Solo i documenti dell'iframe: la pagina principale resta sui domini
+        del modulo."""
+        if host_matches(host, EMBED_BLOCKLIST):
+            return False
+        try:
+            frame = request.frame
+            main = self.page.main_frame
+            if frame is main or frame.parent_frame is not main or not self._document_allowed(main.url):
+                return False
+        except Exception:
+            return False
+        self.embedded_hosts.add(host)
+        return True
+
     def _guard(self, route):
         request = route.request
         url = request.url
         if url.startswith(("data:", "blob:", "about:")):
             return route.continue_()
-        if request.resource_type in BLOCKED_RESOURCES or not request_allowed(url):
+        if not request_allowed(url):
             self.blocked.append(urlsplit(url).hostname or url[:60])
+            return route.abort("blockedbyclient")
+        if request.resource_type in BLOCKED_RESOURCES:
             return route.abort("blockedbyclient")
         host = (urlsplit(url).hostname or "").lower()
         if request.resource_type != "document":
             if host in self.tls_hosts:
                 return self._fulfill_with_tls(route, request, url, host, document=False)
             return route.continue_()
-        if not self._document_allowed(url):
+        if not self._document_allowed(url) and not self._embed_allowed(request, host):
             self.blocked.append(host or url[:60])
             return route.abort("blockedbyclient")
         if host in self.tls_hosts:
@@ -265,7 +307,7 @@ class FormSession:
                 return False
             # Durante l'apertura del link (spesso un link di tracciamento) i
             # reindirizzamenti fissano i domini del modulo; dopo, no.
-            if self._opening:
+            if self._opening and main_frame:
                 self._redirects += 1
                 if self._redirects > MAX_REDIRECTS:
                     return False
@@ -364,7 +406,25 @@ class FormSession:
                 continue
             if frame.url and self._document_allowed(frame.url):
                 frames.append(frame)
+            elif frame.url and self._embedded_form(frame):
+                frames.append(frame)
         return frames
+
+    def _embedded_form(self, frame):
+        """Sprint 94: iframe di un altro host nella pagina dell'annuncio, solo
+        se contiene un modulo (una volta visto, l'host resta: gli id dei campi
+        non cambiano tra una lettura e l'altra)."""
+        host = (urlsplit(frame.url).hostname or "").lower()
+        if host not in self.embedded_hosts or not request_allowed(frame.url):
+            return False
+        try:
+            if frame.parent_frame is not self.page.main_frame:
+                return False
+            if host not in self._embedded_forms and frame.evaluate(FORM_LIKE_JS):
+                self._embedded_forms.add(host)
+        except Exception:
+            return False
+        return host in self._embedded_forms
 
     def snapshot(self):
         """Campi e pulsanti di pagina e iframe del modulo, uniti."""

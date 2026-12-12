@@ -303,6 +303,15 @@ Migrazione `applications/0006_sprint93_link_kind` (campi `link_kind` e `careers_
 3. **Verifiche:** coerenza dello stack; `0006` applicata; Admin → Form link searches con la colonna e il filtro "certificate" e il riepilogo dei certificati; lista Candidature con "Aggiorna" e la riga "Aggiornata alle …". Prima ricerca reale solo da un account Executive di prova del committente.
 4. **Ritorno indietro** (solo se necessario): `migrate applications 0005` e codice della versione precedente (le candidature con i motivi nuovi tornano con il motivo grezzo, da sistemare in Admin).
 
+### 4.18 Rilascio dello Sprint 94 (doppio invio, memoria, iframe, pagine di errore)
+
+Migrazione `applications/0007_sprint94_not_received` (solo le scelte del motivo: `not_received`). Nessuna dipendenza, variabile d'ambiente o servizio nuovo; informativa invariata (1.5): il browser scarica meno risorse (niente immagini e font), l'iframe di un ATS riceve gli stessi dati che riceverebbe il modulo sul suo sito.
+
+1. **Backup** del database (§6) e coerenza dello stack (§4.3); nessuna raccolta, ricerca del modulo o candidatura in corso (stati `queued`, `running`, `submitting`; `link_state` `searching`/`checking`).
+2. **Build** di tutti i servizi da `docker-compose.prod.yml` (`web worker worker-apply beat`, poi `frontend-build`), una alla volta; **avvio** con `up -d`.
+3. **Verifiche:** coerenza dello stack; `0007` applicata; `worker-apply` pronto sulla coda `apply`; home, API e Admin 200; nessun errore nei log. Le candidature già in "invio non confermato" mostrano subito la domanda "È arrivata l'email di conferma?".
+4. **Ritorno indietro** (solo se necessario): candidature con motivo `not_received` da riportare a `failed`/`error` in Admin, `migrate applications 0006` e codice della versione precedente.
+
 ## 5. Task schedulati (Celery Beat, `DatabaseScheduler`)
 
 Creati da migrazioni dati (modificabili da Django Admin → Periodic tasks):
@@ -422,6 +431,13 @@ Un `restart` **non basta**: i container leggono `.env` solo quando vengono creat
 - Copie delle email inviate: Gmail conserva ogni messaggio nella cartella "Posta inviata" dell'account mittente (indirizzo del destinatario e testo, nessun dato del profilo); vanno ripulite periodicamente a mano.
 - Job senza punteggio (Sprint 68): ogni raccolta (automatica o manuale) li ritenta finché `Job.scoring_failures` non arriva a 3; a mano `python manage.py retry_unscored_jobs [--dry-run] [--user-id <id>] [--ignore-limit]` (`--ignore-limit` include quelli già arrivati a 3).
 - Raccolta parziale: il `RunLog` `collection` riporta una riga per gruppo (`gruppo <tipo> · <città>, <paese>: ok, offerte=N` oppure `ERRORE …`) e gli scarti (`scartati_campi_mancanti`, `scartati_troppo_lunghi`, `scartati_duplicati`); con almeno un gruppo fallito lo stato è `failure` anche se gli altri gruppi sono stati raccolti.
+
+### 7.8 Correggere a mano risposte standard o link di una candidatura
+
+Su richiesta del titolare dell'account (mai di propria iniziativa), da `docker compose -f docker-compose.prod.yml exec web python manage.py shell`, una riga alla volta e controllando prima il valore attuale:
+- **Risposte standard** (`ApplicationAnswers` dell'utente): indirizzo nel campo `address` (solo via e numero), CAP, città e paese nelle risposte personalizzate o nel profilo (`Profile.city`, `Profile.country_code`); le risposte personalizzate salvate per sbaglio durante una compilazione (`custom_answers`, con "Salva tra le risposte standard") si tolgono dalla lista. Mai copiare questi dati nel repository o nei commit.
+- **Link del modulo** salvato su una pagina di errore o di manutenzione (prima dello Sprint 94): `JobApplication.form_url`/`form_host` riportati al link dell'annuncio o del modulo vero, `link_kind` coerente.
+- Annotare l'intervento in §9 in forma generica (mai email, nomi o valori).
 
 ## 8. Sicurezza HTTP, log e conservazione (Sprint 66)
 

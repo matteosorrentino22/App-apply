@@ -32,6 +32,30 @@ def ensure_available(user):
         raise ApplicationsNotAvailable(_("Le candidature sono incluse nel piano Executive."))
 
 
+class SendLocked(ValueError):
+    """Sprint 94: nessuna nuova compilazione né invio (doppio invio)."""
+
+
+def awaiting_confirmation(application):
+    """Invio partito ma non confermato dal sito: si aspetta la risposta
+    dell'utente a "È arrivata l'email di conferma?"."""
+    return application.status == Status.MANUAL_REQUIRED and application.reason == Reason.SUBMIT_UNVERIFIED
+
+
+def already_sent(application):
+    return application.status in JobApplication.SENT_STATUSES or application.job.status == Job.Status.APPLICATION_DONE
+
+
+def ensure_not_sent(application):
+    """Sprint 94: dopo un invio non confermato, o con il job già inviato,
+    nessuna nuova compilazione né invio della stessa candidatura (anche con
+    un link incollato di nuovo) finché l'utente non risponde."""
+    if awaiting_confirmation(application):
+        raise SendLocked(_("Prima dicci se è arrivata l'email di conferma dell'azienda."))
+    if already_sent(application):
+        raise SendLocked(_("Questa candidatura risulta già inviata."))
+
+
 def answers_for(user):
     return ApplicationAnswers.objects.filter(user=user).first()
 
@@ -146,6 +170,7 @@ def start_link_search(application, user_url=""):
     Con la ricerca spenta la candidatura va subito in "Serve il link"."""
     from urllib.parse import urlsplit
 
+    ensure_not_sent(application)
     application.reason = ""
     application.link_kind = ""
     application.link_requested_at = timezone.now()
@@ -226,6 +251,7 @@ def agent_prerequisites_met(application):
         and job.cv_documents.exists()
         and not job.cv_generation_active
         and application.user.has_applications
+        and job.status != Job.Status.APPLICATION_DONE
     )
 
 
@@ -263,7 +289,8 @@ def enqueue(application, first=False):
     """In coda: il massimale giornaliero conta la candidatura una volta sola
     (alla prima messa in coda); riprese e riprova no."""
     with transaction.atomic():
-        locked = JobApplication.objects.select_for_update().get(pk=application.pk)
+        locked = JobApplication.objects.select_for_update().select_related("job").get(pk=application.pk)
+        ensure_not_sent(locked)
         if first and locked.run_date is None:
             locked.run_date = _run_date(locked.user, timezone.localdate())
         elif locked.run_date is None:
@@ -342,9 +369,10 @@ def confirm_send(application):
     """"Invia candidatura" (A32): il clic finale lo fa il worker, dopo questa
     conferma, ricompilando il modulo dal piano salvato."""
     with transaction.atomic():
-        locked = JobApplication.objects.select_for_update().get(pk=application.pk)
+        locked = JobApplication.objects.select_for_update().select_related("job").get(pk=application.pk)
         if locked.status != Status.READY:
             raise ValueError(_("La candidatura non è pronta da inviare."))
+        ensure_not_sent(locked)
         locked.status = Status.SUBMITTING
         locked.queued_at = timezone.now()
         locked.dispatched_at = None
@@ -380,8 +408,26 @@ def retry(application):
 
 def remove_application(application):
     """Swipe a sinistra o Annulla: la candidatura sparisce, il job resta com'è
-    (un CV già generato o in generazione resta sul job)."""
+    (un CV già generato o in generazione resta sul job). Sprint 94: non dopo
+    un invio non confermato (una candidatura nuova sullo stesso job
+    ripartirebbe da capo, con un secondo invio)."""
+    if awaiting_confirmation(application):
+        raise SendLocked(_("Prima dicci se è arrivata l'email di conferma dell'azienda."))
     application.delete()
+
+
+def confirmation_not_received(application):
+    """"È arrivata l'email di conferma?" → No (Sprint 94): la candidatura
+    risulta Non riuscita e si può riprovare."""
+    with transaction.atomic():
+        locked = JobApplication.objects.select_for_update().get(pk=application.pk)
+        if not awaiting_confirmation(locked):
+            raise ValueError(_("La candidatura non sta aspettando questa risposta."))
+        locked.status = Status.FAILED
+        locked.reason = Reason.NOT_RECEIVED
+        locked.error = ""
+        locked.save(update_fields=["status", "reason", "error", "updated_at"])
+    return locked
 
 
 @transaction.atomic

@@ -6,6 +6,7 @@ import { useAuth } from '../../auth/AuthContext'
 import {
   answerApplicationQuestions,
   cancelApplicationAgent,
+  confirmApplicationNotReceived,
   confirmApplicationSubmitted,
   deleteApplication,
   doApplicationByHand,
@@ -33,7 +34,7 @@ import { Modal, ModalActions, ModalContent, ModalDescription, ModalTitle } from 
 import { SegmentedControl } from '@/components/ui/segmented'
 import { Sheet, SheetBody, SheetContent, SheetFooter, SheetHeader } from '@/components/ui/sheet'
 import { Spinner } from '@/components/ui/spinner'
-import { STATUS_BADGE, agentWorking, isSent, linkSearching } from './applicationStatus'
+import { STATUS_BADGE, agentWorking, awaitingConfirmation, isSent, linkSearching } from './applicationStatus'
 import { AutomaticBadge, FormLinkStepText, NeedsLinkView } from './LinkViews'
 import { AgentProgress, QuestionsView, ReadyView } from './AgentViews'
 import { answerRows } from './answerRows'
@@ -229,6 +230,38 @@ function manualText(application, t) {
     return t(`applications.${key}`).replace('{name}', name)
   }
   return t(`applications.manualReason_${reason}`)
+}
+
+// Sprint 94: invio non confermato dal sito. Finché l'utente non risponde
+// l'app non compila né invia di nuovo questa candidatura.
+function ConfirmEmailView({ application, busy, onYes, onNo }) {
+  const { t } = useLanguage()
+  return (
+    <Banner variant="note" data-testid="application-confirm-email">
+      <div className="flex flex-col gap-3">
+        <p className="text-base font-bold text-foreground">{t('applications.confirmEmailQuestion')}</p>
+        <p>{t('applications.confirmEmailText')}</p>
+        <div className="flex flex-wrap gap-2">
+          <Button disabled={busy} onClick={onYes} data-testid="confirm-email-yes">
+            {t('applications.confirmEmailYes')}
+          </Button>
+          <Button variant="secondary" disabled={busy} onClick={onNo} data-testid="confirm-email-no">
+            {t('applications.confirmEmailNo')}
+          </Button>
+        </div>
+        {application.confirmation_screenshot_url ? (
+          <a
+            href={application.confirmation_screenshot_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="self-start text-[15px] font-semibold text-primary hover:underline"
+          >
+            {t('applications.confirmEmailScreenshot')}
+          </a>
+        ) : null}
+      </div>
+    </Banner>
+  )
 }
 
 function OutcomeView({ application, onOutcome, busy }) {
@@ -473,6 +506,17 @@ export default function ApplicationPage() {
           onUseLink={handleUseLink}
           onByHand={() => run(doApplicationByHand(jobId))}
         />
+      ) : awaitingConfirmation(application) ? (
+        <ConfirmEmailView
+          application={application}
+          busy={busy}
+          onYes={async () => {
+            if (await run(confirmApplicationSubmitted(jobId))) showToast(t('applications.sentToast'))
+          }}
+          onNo={async () => {
+            if (await run(confirmApplicationNotReceived(jobId))) showToast(t('applications.notReceivedToast'))
+          }}
+        />
       ) : application.status === 'ready_to_submit' ? (
         <ReadyView
           application={application}
@@ -489,7 +533,7 @@ export default function ApplicationPage() {
               <div className="flex flex-col gap-3">
                 <p>
                   <strong>{t('applications.failedLead')}</strong>{' '}
-                  {t(`applications.failedReason_${application.manual_reason === 'server_busy' ? 'server_busy' : 'error'}`)}
+                  {t(`applications.failedReason_${['server_busy', 'not_received'].includes(application.manual_reason) ? application.manual_reason : 'error'}`)}
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <Button disabled={busy} onClick={() => run(retryApplication(jobId))}>

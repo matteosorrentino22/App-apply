@@ -42,3 +42,10 @@ export function agentWorking(application) {
 export function linkSearching(application) {
   return ['searching', 'checking'].includes(application.link_state)
 }
+
+// Sprint 94: invio partito ma non confermato dal sito: finché l'utente non
+// risponde a "È arrivata l'email di conferma?" niente nuova compilazione,
+// invio o rimozione.
+export function awaitingConfirmation(application) {
+  return application.status === 'manual_required' && application.manual_reason === 'submit_unverified'
+}

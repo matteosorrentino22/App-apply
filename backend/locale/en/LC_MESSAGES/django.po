@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: App-apply\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-08 17:14+0100\n"
+"POT-Creation-Date: 2026-12-12 11:36+0100\n"
 "PO-Revision-Date: 2026-11-14 17:00+0100\n"
 "Last-Translator: App-apply\n"
 "Language-Team: English\n"
@@ -293,6 +293,14 @@ msgid "Le candidature sono incluse nel piano Executive."
 msgstr "Applications are included in the Executive plan."
 
 #: apps/applications/services.py
+msgid "Prima dicci se è arrivata l'email di conferma dell'azienda."
+msgstr "First tell us whether the company's confirmation email arrived."
+
+#: apps/applications/services.py
+msgid "Questa candidatura risulta già inviata."
+msgstr "This application has already been sent."
+
+#: apps/applications/services.py
 msgid "Adesso non puoi cambiare il link di questa candidatura."
 msgstr "You cannot change the link of this application right now."
 
@@ -336,6 +344,10 @@ msgstr "The application cannot be cancelled now."
 #: apps/applications/services.py
 msgid "Questa candidatura non si può riprovare."
 msgstr "This application cannot be retried."
+
+#: apps/applications/services.py
+msgid "La candidatura non sta aspettando questa risposta."
+msgstr "The application is not waiting for this answer."
 
 #: apps/applications/services.py
 msgid "La candidatura non è ancora stata inviata."
