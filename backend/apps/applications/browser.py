@@ -186,6 +186,27 @@ def iso_date(value):
     return f"{year:04d}-{month:02d}-{day:02d}" if 1 <= day <= 31 and 1 <= month <= 12 else value
 
 
+# Sprint 95 (R8): mese e anno da "09/2022", "2022-09", "Sep 2022"…
+_MONTH_PREFIXES = {
+    **{name: index for index, name in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)},
+    **{name: index for index, name in enumerate(("gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"), 1)},
+    "mär": 3, "mai": 5, "okt": 10, "dez": 12,
+}
+
+
+def month_year(value):
+    text = (value or "").strip().lower()
+    if match := re.fullmatch(r"(\d{1,2})\s*[-/.]\s*(\d{4})", text):
+        month, year = int(match[1]), int(match[2])
+    elif match := re.fullmatch(r"(\d{4})\s*[-/.]\s*(\d{1,2})(?:\s*[-/.]\s*\d{1,2})?", text):
+        year, month = int(match[1]), int(match[2])
+    elif match := re.fullmatch(r"([^\W\d_]{3,})\.?\s+(\d{4})", text):
+        month, year = _MONTH_PREFIXES.get(match[1][:3], 0), int(match[2])
+    else:
+        return None
+    return (year, month) if 1 <= month <= 12 and 1900 <= year <= 2100 else None
+
+
 def _allowed_private_hosts():
     # Solo per i test con moduli finti in locale (mai in produzione).
     return set(getattr(settings, "APPLY_ALLOW_PRIVATE_HOSTS", ()) or ())
@@ -619,8 +640,60 @@ class FormSession:
             accepted = locator.input_value(timeout=2000)
         except Exception:
             return  # campo sostituito dal sito dopo la compilazione: non si controlla
+        target = month_year(value)
+        if target and month_year(accepted) != target and self._pick_month(frame, locator, *target) is not None:
+            if month_year(locator.input_value(timeout=2000)) != target:
+                raise ValueNotAccepted(element_id)
+            return
         if value.strip() and not accepted:
             raise ValueNotAccepted(element_id)
+
+    def _pick_month(self, frame, locator, year, month):
+        # Sprint 95 (R8): selettore di mesi (react-datepicker, es. Phenom) che
+        # non accetta il testo scritto e rimette il valore di prima: si apre,
+        # si sceglie l'anno (menu dell'intestazione o frecce) e si clicca il
+        # mese. None se il campo non ha un selettore di mesi.
+        if not locator.evaluate("el => !!el.closest('.react-datepicker-wrapper, .react-datepicker__input-container')"):
+            return None
+        self._click(locator)
+        popup = frame.locator(".react-datepicker:visible").first
+        try:
+            popup.wait_for(state="visible", timeout=3000)
+        except Exception:
+            return None
+        if not popup.locator(".react-datepicker__month-text").count():
+            locator.press("Escape")
+            return None
+
+        def shown():
+            # "month 2022-01": l'anno mostrato, indipendente dalla lingua.
+            listbox = popup.locator(".react-datepicker__month[aria-label]").first
+            found = re.search(r"(\d{4})-\d{2}", (listbox.get_attribute("aria-label") or "") if listbox.count() else "")
+            return int(found[1]) if found else None
+
+        if shown() != year:
+            for select in popup.locator("select").all():
+                try:
+                    select.select_option(str(year), timeout=2000)
+                    break
+                except Exception:
+                    continue
+        for _ in range(80):
+            current = shown()
+            if current in (None, year):
+                break
+            direction = "previous" if current > year else "next"
+            arrow = popup.locator(f'button[aria-label^="{direction.title()}"], .react-datepicker__navigation--{direction}').first
+            if not arrow.count():
+                break
+            arrow.click()
+        cell = popup.locator(f".react-datepicker__month-text.react-datepicker__month-{month - 1}").first
+        if shown() not in (None, year) or not cell.count() or "disabled" in (cell.get_attribute("class") or ""):
+            locator.press("Escape")
+            return False
+        cell.click()
+        self._blur(locator)
+        return True
 
     @staticmethod
     def _blur(locator):

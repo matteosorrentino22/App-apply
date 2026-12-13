@@ -983,6 +983,7 @@ Export ed eliminazione sono disponibili anche dalla schermata di accettazione de
 - **Domande a scelta obbligatorie** con l'asterisco accanto alla domanda (non nel testo) sono riconosciute come obbligatorie.
 - **Banner dei cookie comparsi dopo l'apertura** della pagina: se coprono una scelta del modulo l'app li chiude e riprova.
 - **Nome dei file caricati**: nei moduli CV e cover letter hanno un nome breve ("CV Nome Cognome.pdf"), perché alcuni portali scartano senza avvisare i file con un nome lungo; il file scaricato dall'app mantiene il nome con il titolo dell'annuncio.
+- **Date a mese e anno con il calendario** (es. "Da"/"A" delle esperienze): se il portale non accetta la data scritta, l'app la sceglie dal calendario (anno e mese). I campi che il portale riempie da solo leggendo il CV (esperienze, date) vengono confrontati con il profilo e corretti.
 
 **Azioni** (`/applications/<job>`, mockup `candidatura-azioni`, `candidatura-cv-in-generazione`): in alto "N azioni da fare" (o "Nessuna azione da fare"), una barra di avanzamento e "X di N completate"; sotto, le azioni numerate, spuntate quando sono fatte (con l'agente sono tre: risposte standard, CV, **Compilazione automatica**; nell'invio a mano quattro, come sotto):
 1. **Risposte standard**: "Compila le risposte" apre il questionario; al ritorno l'azione è spuntata se ci sono i campi obbligatori.

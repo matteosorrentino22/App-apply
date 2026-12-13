@@ -284,6 +284,33 @@ class FakeFormsTests(TestCase):
             self.assertEqual(outcome.kind, "ready")
             self.assertEqual(session.page.evaluate("window.__sent || 0"), 0)
 
+    def test_month_picker_that_refuses_typed_text_is_set_from_the_calendar(self):
+        # Caso reale (R8): i campi "From"/"To" di un portale tornano al valore
+        # di prima quando si scrive la data; il mese si sceglie dal calendario
+        # (anno dal menu o con le frecce), anche nella ricompilazione.
+        url = f"{self.base}/sprint95_monthpicker.html"
+        read = "['from', 'to'].map(id => document.getElementById(id).value)"
+        with FormSession(url) as session:
+            session.open()
+            agent = Agent(session, _package())
+            fields = {f["label"].rstrip("*"): f for f in agent.refresh()["fields"]}
+            self.assertFalse(agent._execute("fill_field", {"field_id": fields["From"]["id"], "value": "09/2018", "source": "profile"})[2])
+            self.assertFalse(agent._execute("fill_field", {"field_id": fields["To"]["id"], "value": "2023-05", "source": "profile"})[2])
+            self.assertEqual(session.page.evaluate(read), ["09/2018", "05/2023"])
+            plan = list(agent.state.plan)
+        with FormSession(url) as session:
+            session.open()
+            agent = Agent(session, _package())
+            agent.refresh()
+            self.assertEqual(agent.replay(plan), 2)
+            self.assertEqual(session.page.evaluate(read), ["09/2018", "05/2023"])
+
+    def test_month_and_year_are_read_from_the_usual_formats(self):
+        for value, expected in (("09/2022", (2022, 9)), ("2022-09", (2022, 9)), ("2022-09-15", (2022, 9)), ("Sep 2022", (2022, 9)), ("settembre 2022", (2022, 9)), ("Mär 2021", (2021, 3))):
+            self.assertEqual(browser.month_year(value), expected, value)
+        for value in ("13/2022", "15/09/2022", "Maria", ""):
+            self.assertIsNone(browser.month_year(value), value)
+
     # -- annuncio chiuso --------------------------------------------------
     def test_closed_posting_is_recognised(self):
         with FormSession(f"{self.base}/sprint95_closed.html", any_public_host=True) as session:

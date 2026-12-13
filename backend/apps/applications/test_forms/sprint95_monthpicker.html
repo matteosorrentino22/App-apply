@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Work experience (modulo finto Sprint 95)</title>
+<style>.react-datepicker { border: 1px solid #999; padding: 4px; } .react-datepicker__month-text { display: inline-block; width: 40px; cursor: pointer; }</style>
+</head>
+<body>
+  <!-- Modulo finto per i test dello Sprint 95: come il selettore di mesi di un
+       portale reale (react-datepicker), il testo scritto nel campo viene
+       scartato e torna il valore di prima; il mese si sceglie solo dal
+       calendario, con l'anno nel menu dell'intestazione o con le frecce. I
+       mesi sono celle, non pulsanti. -->
+  <form id="apply">
+    <fieldset>
+      <legend>Work experience</legend>
+      <label for="from">From*</label>
+      <div class="react-datepicker-wrapper"><div class="react-datepicker__input-container">
+        <input type="text" id="from" class="form-control" placeholder="MM/YYYY" value="01/2022" required data-picker="select">
+      </div></div>
+      <label for="to">To*</label>
+      <div class="react-datepicker-wrapper"><div class="react-datepicker__input-container">
+        <input type="text" id="to" class="form-control" placeholder="MM/YYYY" value="" required data-picker="arrows">
+      </div></div>
+    </fieldset>
+    <button type="submit">Next</button>
+  </form>
+  <div id="popper"></div>
+  <script>
+    const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+    const committed = {}
+    let open = null
+    let year = 2022
+
+    function close() { document.getElementById('popper').innerHTML = ''; open = null }
+
+    function render(input) {
+      const popper = document.getElementById('popper')
+      const withSelect = input.dataset.picker === 'select'
+      let options = ''
+      for (let y = 1990; y <= 2030; y++) options += `<option value="${y}"${y === year ? ' selected' : ''}>${y}</option>`
+      let cells = ''
+      MONTHS.forEach((name, index) => {
+        cells += `<div tabindex="-1" class="react-datepicker__month-text react-datepicker__month-${index}" role="option" aria-label="Choose ${name} ${year}">${name.slice(0, 3)}</div>`
+      })
+      popper.innerHTML = `<div class="react-datepicker"><div class="react-datepicker__header">
+          <button type="button" aria-label="Previous Month">&lt;</button>
+          ${withSelect ? `<select class="range-select">${options}</select>` : `<span>${year}</span>`}
+          <button type="button" aria-label="Next Month">&gt;</button></div>
+        <div class="react-datepicker__month react-datepicker__monthPicker" role="listbox" aria-label="month ${year}-01">${cells}</div></div>`
+      const select = popper.querySelector('select')
+      if (select) select.addEventListener('change', () => { year = Number(select.value); render(input) })
+      popper.querySelector('[aria-label="Previous Month"]').addEventListener('click', () => { year -= 1; render(input) })
+      popper.querySelector('[aria-label="Next Month"]').addEventListener('click', () => { year += 1; render(input) })
+      popper.querySelectorAll('.react-datepicker__month-text').forEach((cell, index) => {
+        cell.addEventListener('click', () => {
+          committed[input.id] = String(index + 1).padStart(2, '0') + '/' + year
+          input.value = committed[input.id]
+          close()
+        })
+      })
+    }
+
+    document.querySelectorAll('.react-datepicker__input-container input').forEach((input) => {
+      committed[input.id] = input.value
+      // Campo controllato: il testo scritto non cambia la data scelta.
+      const revert = () => { input.value = committed[input.id] }
+      input.addEventListener('input', revert)
+      input.addEventListener('change', revert)
+      input.addEventListener('blur', revert)
+      input.addEventListener('keydown', (event) => { if (event.key === 'Escape') close() })
+      input.addEventListener('click', () => {
+        if (open === input) return
+        open = input
+        year = Number((committed[input.id] || '').split('/')[1]) || 2022
+        render(input)
+      })
+    })
+    document.addEventListener('mousedown', (event) => {
+      if (open && !event.target.closest('#popper') && event.target !== open) close()
+    })
+    document.getElementById('apply').addEventListener('submit', (event) => {
+      event.preventDefault()
+      window.__sent = (window.__sent || 0) + 1
+    })
+  </script>
+</body>
+</html>
