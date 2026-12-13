@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Apply (modulo finto Sprint 95)</title></head>
+<body>
+  <!-- Modulo finto per i test dello Sprint 95: invio protetto da un widget
+       anti-robot invisibile su un altro host (come Lever con hCaptcha). Il
+       pulsante "Submit application" chiama il widget; il modulo parte solo
+       quando il widget risponde. Con ?challenge=1 il widget chiede invece una
+       prova visibile e il modulo non parte. Tutto in locale. -->
+  <h1>Data Analyst</h1>
+  <form id="form">
+    <label>Full name * <input id="name" name="name" required></label>
+    <button type="button" id="btn-submit">Submit application</button>
+  </form>
+  <p id="thanks" hidden>Thank you for applying!</p>
+  <script>
+    const params = new URLSearchParams(location.search)
+    let widget = null
+    document.getElementById('btn-submit').addEventListener('click', () => {
+      if (widget) return
+      widget = document.createElement('iframe')
+      widget.src = `http://${params.get('captcha')}/sprint95_hcaptcha_widget.html${params.get('challenge') ? '?challenge=1' : ''}`
+      widget.style.cssText = 'width:1px;height:1px;border:0'
+      document.body.appendChild(widget)
+    })
+    window.addEventListener('message', (event) => {
+      if (event.data === 'challenge') {
+        widget.style.cssText = 'width:400px;height:500px;border:1px solid #ccc'
+        return
+      }
+      if (event.data !== 'passed') return
+      fetch('/sprint95_apply', { method: 'POST', body: document.getElementById('name').value }).catch(() => null).finally(() => {
+        window.__sent = (window.__sent || 0) + 1
+        document.getElementById('form').hidden = true
+        document.getElementById('thanks').hidden = false
+      })
+    })
+  </script>
+</body>
+</html>

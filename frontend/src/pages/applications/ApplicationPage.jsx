@@ -216,7 +216,7 @@ function PackageSheet({ open, onOpenChange, application, onOpenForm, onAlreadySe
 function manualText(application, t) {
   const reason = application.manual_reason
   const name = application.ats
-  if (['login_required', 'captcha', 'site_blocked', 'unreadable', 'certificate', 'user_choice'].includes(reason) && application.form_url) {
+  if (['login_required', 'captcha', 'site_blocked', 'unreadable', 'certificate', 'user_choice', 'unreachable'].includes(reason) && application.form_url) {
     // Sprint 93: con il link all'annuncio (sito che blocca dopo averlo
     // trovato) il testo parla dell'annuncio, mai di un modulo.
     const key =

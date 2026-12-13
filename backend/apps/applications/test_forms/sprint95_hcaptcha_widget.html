@@ -1,0 +1,10 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Widget (finto, Sprint 95)</title></head>
+<body>
+  <!-- Widget anti-robot finto: risponde subito "superato", oppure con
+       ?challenge=1 chiede una prova visibile (immagini da scegliere). -->
+  <p>Select all images with a bus</p>
+  <script>
+    parent.postMessage(new URLSearchParams(location.search).get('challenge') ? 'challenge' : 'passed', '*')
+  </script>
+</body></html>

@@ -95,6 +95,16 @@ ERROR_PATH_RE = re.compile(
     r"maintenance[-_]?page|/maintenance(\.html?)?/?$|/(404|410|500|502|503|error|errors)(\.html?|\.aspx?)?/?$|/page-?not-?found",
     re.I,
 )
+# Sprint 95: annuncio chiuso (nel titolo, nelle intestazioni o all'inizio
+# della pagina): motivo dedicato, non "illeggibile".
+CLOSED_RE = re.compile(
+    r"no longer (available|accepting applications|open|active|online)|(job|position|posting|vacancy|role|offer) "
+    r"(is |has been )?(closed|filled|expired|no longer available)|(applications|recruitment) (are |is )?(now )?closed|"
+    r"job (has )?expired|nicht mehr (verfügbar|aktiv|online|ausgeschrieben)|(stelle|position) (ist )?(bereits )?(besetzt|vergeben)|"
+    r"bewerbungsfrist (ist )?abgelaufen|n'est plus (disponible|active|en ligne)|(offre|poste) (a été |est )?(pourvue?|expirée?|clôturée?|fermée?)|"
+    r"non è più (disponibile|attiv[oa])|(posizione|offerta|annuncio) (è )?(chius[oa]|scadut[oa]|già coperta)|ya no está disponible",
+    re.I,
+)
 ERROR_TEXT_RE = re.compile(
     r"under maintenance|scheduled maintenance|maintenance (mode|in progress|work)|down for maintenance|"
     r"currently (undergoing|performing) (scheduled )?maintenance|wartungsarbeiten|wartungsmodus|"
@@ -644,6 +654,18 @@ class LinkFinder:
                 return f'testo "{match.group(0)[:40]}"'
         return ""
 
+    def _closed_posting(self):
+        """Sprint 95: l'annuncio dice di essere chiuso. "" se no."""
+        page = self.session.page
+        try:
+            title = page.title() or ""
+            headings = page.evaluate("() => Array.from(document.querySelectorAll('h1, h2, [role=alert]')).slice(0, 8).map((h) => h.innerText).join(' | ')")
+            text = page.inner_text("body", timeout=3000)[:1000]
+        except Exception:
+            return ""
+        match = CLOSED_RE.search(f"{title} | {headings} | {text}")
+        return match.group(0)[:60] if match else ""
+
     def _blocked_state(self):
         reason = self._block_reason()
         return f"blocked: {reason}" if reason else ""
@@ -1181,6 +1203,12 @@ class LinkFinder:
             result.outcome, result.url, result.link_kind = "unreadable", posting_url[:2000], "posting"
             result.system = ats_name((urlsplit(posting_url).hostname or "").lower())
             self._note(f"pagina di errore o manutenzione: {error}")
+            return
+        closed = self._closed_posting()
+        if closed:
+            result.outcome, result.url, result.link_kind = "closed", posting_url[:2000], "posting"
+            result.system = ats_name((urlsplit(posting_url).hostname or "").lower())
+            self._note(f'annuncio chiuso: "{closed}"')
             return
         state = ""
         for hop in range(MAX_APPLY_HOPS + 1):

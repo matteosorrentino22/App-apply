@@ -17,7 +17,7 @@ from django.conf import settings
 
 from apps.common import ai
 
-from .browser import ElementNotFound, ValueNotAccepted
+from .browser import ClickBlocked, ElementNotFound, ValueNotAccepted
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +31,8 @@ SOURCES = ["answers", "profile", "cv", "cover_letter", "user", "chosen"]
 # diventano domande, i secondi restano un handoff (consenso separato).
 HONEYPOT_RE = re.compile(r"sans domaine|leave (this )?(field )?blank|honeypot|do not fill|non compilare|nicht ausfüllen", re.I)
 SENSITIVE_RE = re.compile(r"gender|ethnic|race\b|disabilit|veteran|genere|etnia|disabil|geschlecht|behinderung|sexe|handicap|categori[ae] protett|protected categor", re.I)
-HANDOFF_REASONS = ["login_required", "captcha", "assessment", "unsupported", "easy_apply"]
+# Sprint 95: "posting_closed", annuncio non più disponibile.
+HANDOFF_REASONS = ["login_required", "captcha", "assessment", "unsupported", "easy_apply", "posting_closed"]
 
 SYSTEM_PROMPT = """Sei l'agente che compila un modulo di candidatura per conto di un utente, sul sito dell'azienda, con gli strumenti a disposizione. Lavori con i soli dati del PACCHETTO CANDIDATURA.
 
@@ -57,6 +58,7 @@ COME LAVORI
 - Ogni campo e pulsante ha un id tra parentesi quadre: usa solo quegli id. Per select e radio scegli una delle opzioni elencate, scritta esattamente. Il CV va caricato con upload_file (document "cv") nel campo per il curriculum; la cover letter solo se c'è un campo apposito.
 - Puoi chiamare più strumenti nello stesso turno sulla stessa pagina. Dopo un clic su "Avanti" ricevi la pagina nuova. Se compaiono errori di validazione, correggili.
 - Se la pagina è la descrizione dell'offerta, premi il pulsante o link che apre il modulo ("Apply", "Candidati").
+- Se la pagina dice che l'annuncio non è più disponibile (chiuso, scaduto, posizione già coperta, "no longer accepting applications"): handoff con posting_closed.
 - Se il modulo non è compilabile con questi strumenti (campi che non reagiscono, pagina vuota dopo vari tentativi, nessun modulo): handoff con unsupported. Un campo obbligatorio senza dato non è un motivo di handoff: è una domanda per ask_user.
 """
 
@@ -331,20 +333,28 @@ class Agent:
                     pass
         self.refresh()
 
+    def _filled_here(self):
+        # Sprint 95: un CV caricato in un campo file nascosto (passo del
+        # modulo non ancora aperto) non conta come "compilato".
+        return any(entry["op"] != "click" and not entry.get("hidden") and entry.get("page") == self.state.page
+                   for entry in self.state.plan)
+
+    @staticmethod
+    def _form_shown(snapshot):
+        return any((f["kind"] == "file" and not f.get("hidden")) or (f.get("required") and not HONEYPOT_RE.search(f.get("label") or ""))
+                   for f in snapshot["fields"])
+
     def _entry_allowed(self, button):
         """Sprint 93 (A36f): il pulsante d'ingresso ("Postuler", "Apply",
         "Bewerben"…) si preme solo se in questa pagina non abbiamo ancora
         compilato nulla e il modulo non è già visibile (nessun campo file né
         obbligatorio);
         il clic d'invio finale resta solo del backend, dopo la conferma."""
-        if not button.get("entry_like"):
-            return False
-        if any(entry["op"] != "click" and entry.get("page") == self.state.page for entry in self.state.plan):
+        if not button.get("entry_like") or self._filled_here():
             return False
         # Modulo già visibile (campo file o campi obbligatori): il pulsante
         # è quello d'invio.
-        return not any(f["kind"] == "file" or (f.get("required") and not HONEYPOT_RE.search(f.get("label") or ""))
-                       for f in self.snapshot["fields"])
+        return not self._form_shown(self.snapshot)
 
     def _answered(self):
         return getattr(self.package, "answered", None) or frozenset()
@@ -419,6 +429,11 @@ class Agent:
             button = _find(snapshot, args.get("submit_button_id", ""), "buttons")
             if button is None or button["kind"] == "link":
                 return "Errore: id del pulsante d'invio non trovato in questa pagina.", None, True
+            # Sprint 95: un pulsante che apre il modulo ("Apply for this role")
+            # in una pagina senza modulo visibile non è l'invio.
+            if self._entry_allowed(button) or not any(not f.get("hidden") for f in snapshot["fields"]):
+                return ("Errore: in questa pagina non c'è un modulo compilato. Se il pulsante apre il modulo, premilo con click "
+                        "e compila i campi."), None, True
             current = self.refresh()
             empty = [f["label"] for f in current["fields"] if f.get("required") and not f.get("value") and f["kind"] != "file"]
             empty_files = [f["label"] for f in current["fields"] if f.get("required") and f["kind"] == "file" and not f.get("value")]
@@ -433,7 +448,10 @@ class Agent:
             if button["submit_like"] and not self._entry_allowed(button):
                 return "Errore: questo è il pulsante INVIO. Non premerlo: chiama ready_to_submit.", None, True
             before = snapshot
-            self.session.click(button["id"])
+            try:
+                self.session.click(button["id"])
+            except ClickBlocked:
+                return "Errore: un altro elemento della pagina copre il pulsante, che non è stato premuto.", None, True
             after = self.refresh()
             self._record({"op": "click", "key": button["key"], "label": button["label"]})
             if _page_changed(before, after):
@@ -454,8 +472,11 @@ class Agent:
             if document is None:
                 return "Errore: questo documento non c'è. Se è obbligatorio usa ask_user con kind cover_letter.", None, True
             self.session.upload(target["id"], document.as_upload())
-            self._record({"op": "upload", "key": target["key"], "label": target["label"], "document": document_name,
-                          "value": document.name, "source": "cv" if document_name == "cv" else "cover_letter"})
+            entry = {"op": "upload", "key": target["key"], "label": target["label"], "document": document_name,
+                     "value": document.name, "source": "cv" if document_name == "cv" else "cover_letter"}
+            if target.get("hidden"):
+                entry["hidden"] = True
+            self._record(entry)
             return "ok", None, False
         if name == "set_checkbox":
             checked = bool(args.get("checked"))
@@ -626,7 +647,9 @@ def submit(session, package, plan, submit_button):
     """Clic finale (dopo la conferma dell'utente): ricompila il modulo dal
     piano, controlla che il pulsante d'invio sia lo stesso e lo preme.
     Restituisce (esito, errori, screenshot): esito "submitted",
-    "rejected" (errori di validazione: non inviata) o "unverified"."""
+    "rejected" (errori di validazione: non inviata), "not_clicked" (pulsante
+    coperto, clic mai partito), "captcha" (prova anti-robot visibile, nessun
+    invio partito) o "unverified"."""
     agent = Agent(session, package)
     done = agent.replay(plan)
     if done < len(plan):
@@ -640,10 +663,23 @@ def submit(session, package, plan, submit_button):
     button = _find_key(agent.snapshot, submit_button.get("key", ""), "buttons")
     if button is None:
         return "mismatch", [], b""
+    # Sprint 95: un banner dei cookie comparso durante la compilazione può
+    # coprire il pulsante: si chiude prima del clic.
+    session.dismiss_consent()
     url_before = agent.snapshot["url"]
     text_before = session.page_text()
+    writes_before = len(session.writes)
     try:
         session.click(button["id"])
+    except ClickBlocked:
+        # Sprint 95: un elemento copriva il pulsante e il clic non è mai
+        # partito (nemmeno dopo aver chiuso il banner dei cookie).
+        logger.info("Clic di invio non partito: pulsante coperto")
+        return "not_clicked", [], session.screenshot()
+    except Exception:
+        logger.exception("Errore nel clic di invio")
+        return "unverified", [], b""
+    try:
         session.settle(timeout_ms=15000)
         # Sprint 94: risposta AJAX del modulo (la conferma arriva dopo il clic).
         session.wait_quiet(timeout_ms=15000)
@@ -657,9 +693,32 @@ def submit(session, package, plan, submit_button):
         return "unverified", [], b""
     if session.looks_confirmed(after, url_before, text_before):
         return "submitted", [], screenshot
+    if after["captcha"] == "visible" and not session.form_writes(writes_before):
+        # Sprint 95: il widget anti-robot del sito chiede una prova visibile
+        # e nessuna richiesta d'invio è partita: la fa l'utente, mai noi.
+        return "captcha", [], screenshot
     if after["errors"] and _find_key(after, submit_button.get("key", ""), "buttons") is not None:
         return "rejected", after["errors"], screenshot
     return "unverified", [], screenshot
+
+
+def fresh_plan(plan, package_text):
+    """Sprint 95: piano da ripetere nella ripresa. Di più voci sullo stesso
+    campo resta l'ultima; un valore dal profilo o dalle risposte standard che
+    nel pacchetto non c'è più (dati cambiati dall'utente) non si ripete: lo
+    ricompila l'agente con i dati di oggi."""
+    text = " ".join((package_text or "").split()).lower()
+    last = {(entry.get("page"), entry["key"]): index for index, entry in enumerate(plan) if entry["op"] != "click"}
+    kept = []
+    for index, entry in enumerate(plan):
+        if entry["op"] != "click" and last[(entry.get("page"), entry["key"])] != index:
+            continue
+        if entry["op"] in ("fill", "select") and entry.get("source") in ("answers", "profile"):
+            value = " ".join(str(entry.get("value", "")).split()).lower()
+            if len(value) >= 4 and value not in text:
+                continue
+        kept.append(entry)
+    return kept
 
 
 def dumps_plan(plan):

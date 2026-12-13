@@ -131,6 +131,10 @@ class JobApplication(models.Model):
         # Sprint 93: catena del certificato non verificabile neanche con
         # l'AIA: la pagina si legge ma non ci mandiamo i dati dell'utente.
         CERTIFICATE = "certificate", "Certificato del sito non verificabile"
+        # Sprint 95: il sito non risponde al nostro server (connessione
+        # rifiutata o scaduta) e l'annuncio chiuso.
+        UNREACHABLE = "unreachable", "Il sito non risponde"
+        POSTING_CLOSED = "posting_closed", "Annuncio chiuso"
         USER_CHOICE = "user_choice", "Scelta dell'utente"
         CAPTCHA = "captcha", "Verifica anti-robot"
         ASSESSMENT = "assessment", "Test o colloquio registrato"
@@ -287,6 +291,8 @@ class FormLinkSearch(models.Model):
         # compilazione) / annuncio trovato ma illeggibile.
         POSTING = "posting", "Annuncio trovato, modulo non visto"
         UNREADABLE = "unreadable", "Annuncio non leggibile"
+        # Sprint 95.
+        CLOSED = "closed", "Annuncio chiuso"
         NOT_FOUND = "not_found", "Non trovato"
         ERROR = "error", "Errore tecnico"
 

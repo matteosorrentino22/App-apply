@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Join us (modulo finto Sprint 95)</title></head>
+<body>
+  <!-- Modulo finto per i test dello Sprint 95: pagina dell'offerta con il
+       pulsante "Apply for this role" che apre un modulo a passi nella stessa
+       pagina; il campo del CV esiste già, nascosto, prima dell'apertura. -->
+  <h1>Operations Associate</h1>
+  <p>We are a small team building consumer products. You will work across operations, customers and partners.</p>
+  <button type="button" id="open">Apply for this role</button>
+  <form id="wizard" style="display:none" onsubmit="event.preventDefault(); window.__sent = 1;">
+    <label>Full name * <input name="name" required></label>
+    <input type="file" name="cv" id="cv" style="display:none">
+    <button type="submit">Send application</button>
+  </form>
+  <script>
+    document.getElementById('open').addEventListener('click', () => {
+      document.getElementById('wizard').style.display = 'block'
+      document.getElementById('open').style.display = 'none'
+    })
+  </script>
+</body>
+</html>

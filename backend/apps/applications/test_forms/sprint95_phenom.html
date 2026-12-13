@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Apply (modulo finto Sprint 95)</title></head>
+<body>
+  <!-- Modulo finto per i test dello Sprint 95, con la struttura delle domande
+       a scelta di Phenom: tutte le domande in un fieldset con una legenda
+       tecnica, il testo della domanda accanto al gruppo dei radio, i radio
+       senza <label> e con valori tecnici. L'email si convalida solo quando
+       si esce dal campo. -->
+  <h1>Product Lead</h1>
+  <form id="form" novalidate>
+    <label>Email address* <input type="email" id="email" name="email"></label>
+    <span id="email-error" class="error" hidden>Please enter a valid email address</span>
+    <fieldset id="jsqData.jsqData.">
+      <legend>jsqData</legend>
+      <div class="form-group field field-string">
+        <label class="control-label" for="jsqData.jsqData.4_par">Do you currently hold the right to work in Switzerland?*</label>
+        <div id="jsqData.jsqData.4_par" class="field-radio-group">
+          <div class="radio"><input type="radio" name="jsqData.4" value="Yes" aria-labelledby="jsqData.jsqData.4_par Yes"><span>Yes</span></div>
+          <div class="radio"><input type="radio" name="jsqData.4" value="No" aria-labelledby="jsqData.jsqData.4_par No"><span>No</span></div>
+        </div>
+      </div>
+      <div class="form-group field field-string">
+        <label class="control-label" for="jsqData.jsqData.5_par">How many years of professional experience do you have in freight forwarding?*</label>
+        <div id="jsqData.jsqData.5_par" class="field-radio-group">
+          <div class="radio"><input type="radio" name="jsqData.5" value="opt_1"><span>0-2 years</span></div>
+          <div class="radio"><input type="radio" name="jsqData.5" value="opt_2"><span>3-5 years</span></div>
+          <div class="radio"><input type="radio" name="jsqData.5" value="opt_3"><span>More than 5 years</span></div>
+        </div>
+      </div>
+    </fieldset>
+    <button type="submit">Submit</button>
+  </form>
+  <p id="thanks" hidden>Thank you for applying!</p>
+  <script>
+    let emailValid = false
+    const email = document.getElementById('email')
+    email.addEventListener('blur', () => {
+      emailValid = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email.value)
+      document.getElementById('email-error').hidden = emailValid
+    })
+    document.getElementById('form').addEventListener('submit', (event) => {
+      event.preventDefault()
+      const answer = (name) => (document.querySelector(`input[name="${name}"]:checked`) || {}).value || ''
+      if (!emailValid) {
+        document.getElementById('email-error').hidden = false
+        return
+      }
+      window.__sent = { email: email.value, right: answer('jsqData.4'), years: answer('jsqData.5') }
+      document.getElementById('form').hidden = true
+      document.getElementById('thanks').hidden = false
+    })
+  </script>
+</body>
+</html>

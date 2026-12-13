@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Apply (modulo finto Sprint 95)</title></head>
+<body>
+  <!-- Modulo finto per i test dello Sprint 95: banner dei cookie con il velo
+       scuro che copre la pagina (come quello di OneTrust). Con ?late=1 il
+       banner compare quando il puntatore arriva sul pulsante d'invio, così
+       copre il clic. Con ?other=1 il velo non è un banner dei cookie. -->
+  <h1>Product Manager</h1>
+  <form id="form" onsubmit="event.preventDefault(); window.__sent = (window.__sent || 0) + 1; document.getElementById('thanks').hidden = false; this.hidden = true;">
+    <label>Full name * <input id="name" name="name" required></label>
+    <button type="submit">Submit application</button>
+  </form>
+  <p id="thanks" hidden>Thank you for applying!</p>
+  <script>
+    const params = new URLSearchParams(location.search)
+    function showBanner() {
+      if (document.getElementById('veil')) return
+      if (params.get('other')) {
+        const veil = document.createElement('div')
+        veil.id = 'veil'
+        veil.className = 'modal-backdrop'
+        veil.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1000'
+        document.body.appendChild(veil)
+        return
+      }
+      const sdk = document.createElement('div')
+      sdk.id = 'onetrust-consent-sdk'
+      sdk.innerHTML = '<div id="veil" class="onetrust-pc-dark-filter" style="position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1000"></div>' +
+        '<div id="onetrust-banner-sdk" style="position:fixed;bottom:0;left:0;right:0;z-index:1001;background:#fff;padding:20px">' +
+        '<p>We use cookies to improve your experience.</p>' +
+        '<button id="onetrust-accept-btn-handler">Accept All Cookies</button> ' +
+        '<button id="onetrust-reject-all-handler">Reject All</button></div>'
+      document.body.appendChild(sdk)
+      sdk.querySelectorAll('button').forEach((button) => button.addEventListener('click', () => {
+        window.__consent = button.innerText
+        sdk.remove()
+      }))
+    }
+    if (params.get('late')) {
+      document.querySelector('button[type="submit"]').addEventListener('pointerover', showBanner, { once: true })
+    } else {
+      showBanner()
+    }
+  </script>
+</body>
+</html>

@@ -20,7 +20,7 @@ Reason = JobApplication.Reason
 LinkState = JobApplication.LinkState
 
 # Motivi per cui la candidatura resta a mano anche dopo "Annulla candidatura".
-MANUAL_SITE_REASONS = (Reason.LOGIN_REQUIRED, Reason.CAPTCHA, Reason.SITE_BLOCKED, Reason.USER_CHOICE)
+MANUAL_SITE_REASONS = (Reason.LOGIN_REQUIRED, Reason.CAPTCHA, Reason.SITE_BLOCKED, Reason.USER_CHOICE, Reason.UNREACHABLE, Reason.POSTING_CLOSED)
 
 
 class ApplicationsNotAvailable(Exception):

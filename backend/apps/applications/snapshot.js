@@ -10,7 +10,8 @@
   // Sprint 93 (A36f): pulsanti d'ingresso che aprono il modulo (anche nella
   // stessa pagina o in una finestra), mai i testi da invio ("Submit",
   // "Invia", "Envoyer", "Absenden").
-  const ENTRY_RE = /^\s*(apply|apply now|apply for this job|apply for this position|postuler|postuler maintenant|je postule|bewerben|jetzt bewerben|hier bewerben|candidati|candidati ora|candidarsi|candidatura|postular|solicitar)\s*[!.›»>→]*\s*$/i
+  // Sprint 95: anche "Apply for this role", "Start application" e simili.
+  const ENTRY_RE = /^\s*(apply|apply now|apply here|apply online|apply for this (job|position|role|vacancy|opportunity)|apply to this (job|position|role)|apply for the (job|position|role)|start (your |my )?application|begin (your )?application|postuler|postuler maintenant|postuler en ligne|je postule|bewerben|jetzt bewerben|hier bewerben|online bewerben|candidati|candidati ora|candidarsi|candidatura|postular|solicitar)\s*[!.›»>→]*\s*$/i
   const NEXT_RE = /\b(next|continue|continua|avanti|prosegui|procedi|weiter|suivant|siguiente|review|riepilogo|save and continue|salva e continua)\b/i
   const clean = (value, max = 300) => (value || '').replace(/\s+/g, ' ').trim().slice(0, max)
   window.__aaSeq = window.__aaSeq || 0
@@ -49,12 +50,55 @@
     }
     return clean(text || el.name || el.id, 200)
   }
-  const groupLabel = (el) => {
+  // Sprint 95: domande a scelta (radio). Prima l'etichetta del gruppo
+  // (aria), poi la legenda del fieldset solo se contiene solo questo gruppo
+  // (Phenom racchiude tutte le domande in un fieldset con una legenda
+  // tecnica), poi il testo del contenitore più vicino che contiene la
+  // domanda, meno il testo delle opzioni.
+  const realControl = (c) => !['hidden', 'submit', 'button', 'reset', 'image'].includes((c.getAttribute('type') || '').toLowerCase())
+  const otherControl = (box, name) => Array.from(box.querySelectorAll('input, select, textarea')).some((c) =>
+    realControl(c) && !(c.type === 'radio' && (c.name || c.id) === name))
+  const optionLabel = (el) => {
+    let text = el.labels && el.labels.length ? el.labels[0].innerText : ''
+    const parent = el.parentElement
+    if (!clean(text) && parent && parent.querySelectorAll('input[type="radio"]').length === 1) text = parent.innerText
+    const next = el.nextElementSibling
+    if (!clean(text) && next && !next.querySelector('input')) text = next.innerText
+    return clean(text || el.value, 120)
+  }
+  // Toglie l'ultima occorrenza di `part` come parola intera ("No" non tocca "Notice").
+  const without = (text, part) => {
+    if (!part) return text
+    for (let at = text.lastIndexOf(part); at >= 0; at = at ? text.lastIndexOf(part, at - 1) : -1) {
+      const before = at === 0 || /\s/.test(text[at - 1])
+      const after = at + part.length === text.length || /\s/.test(text[at + part.length])
+      if (before && after) return clean(text.slice(0, at) + ' ' + text.slice(at + part.length))
+    }
+    return text
+  }
+  const groupLabel = (el, name, radios, options) => {
+    const group = el.closest('[role="radiogroup"], [role="group"]')
+    if (group) {
+      const named = clean(group.getAttribute('aria-label') || (group.getAttribute('aria-labelledby') || '').split(/\s+/).map(textOf).join(' '), 200)
+      if (named) return named
+    }
     const fieldset = el.closest('fieldset')
     const legend = fieldset && fieldset.querySelector('legend')
-    if (legend) return clean(legend.innerText, 200)
-    const group = el.closest('[role="radiogroup"], [role="group"]')
-    if (group) return clean(group.getAttribute('aria-label') || textOf(group.getAttribute('aria-labelledby') || ''), 200) || labelOf(el)
+    if (legend && clean(legend.innerText) && !otherControl(fieldset, name)) return clean(legend.innerText, 200)
+    let wrapper = el.parentElement
+    while (wrapper && wrapper !== document.body && !radios.every((r) => wrapper.contains(r))) wrapper = wrapper.parentElement
+    const strip = (text) => options.reduce((rest, option) => without(rest, option), text)
+    if (wrapper && wrapper !== document.body) {
+      let question = strip(clean(wrapper.innerText))
+      let box = wrapper
+      for (let depth = 0; !question && depth < 4; depth++) {
+        const parent = box.parentElement
+        if (!parent || parent === document.body || parent.tagName === 'FORM' || otherControl(parent, name)) break
+        box = parent
+        question = without(clean(box.innerText), clean(wrapper.innerText))
+      }
+      if (question) return clean(question, 200)
+    }
     const box = el.closest('.field, .form-group, .application-question, li, div')
     return clean(box ? box.innerText : labelOf(el), 200)
   }
@@ -78,14 +122,20 @@
       const name = el.name || el.id
       let group = radioGroups[name]
       if (!group) {
-        const label = groupLabel(el)
-        group = { id: tag(el), key: keyFor(`radio:${name || label}`), kind: 'radio', name, label, required: isRequired(el, label), options: [], value: '' }
+        const radios = Array.from(document.querySelectorAll('input[type="radio"]')).filter((r) => (r.name || r.id) === name && isVisible(r))
+        const options = radios.slice(0, 50).map(optionLabel)
+        const label = groupLabel(el, name, radios.length ? radios : [el], options)
+        const required = isRequired(el, label) || radios.some((r) => r.required) || Boolean(el.closest('[aria-required="true"]'))
+        group = { id: tag(el), key: keyFor(`radio:${name || label}`), kind: 'radio', name, label, required, options: [], value: '' }
         radioGroups[name] = group
         fields.push(group)
       }
-      const optionLabel = clean((el.labels && el.labels[0] && el.labels[0].innerText) || el.value, 120)
-      if (group.options.length < 50) group.options.push(optionLabel)
-      if (el.checked) group.value = optionLabel
+      // Sprint 95: il testo dell'opzione resta sul pulsante, così il browser
+      // sceglie la stessa opzione che ha visto l'agente.
+      const option = optionLabel(el)
+      el.dataset.aaOption = option
+      if (group.options.length < 50) group.options.push(option)
+      if (el.checked) group.value = option
       continue
     }
     const label = labelOf(el)
@@ -106,6 +156,9 @@
     } else if (type === 'file') {
       field.kind = 'file'
       field.value = el.files && el.files.length ? el.files[0].name : ''
+      // Sprint 95: campo file nascosto (spesso dietro un'area "trascina qui",
+      // o in un passo del modulo non ancora aperto).
+      if (!isVisible(el)) field.hidden = true
     } else if (el.getAttribute('role') === 'combobox' && el.tagName !== 'INPUT') {
       continue
     } else {
@@ -130,7 +183,9 @@
     const typeSubmit = el.tagName !== 'A' && ((el.getAttribute('type') || (el.tagName === 'BUTTON' ? 'submit' : '')).toLowerCase() === 'submit')
     // Pulsante d'invio: nel modulo, con un testo da invio e non da "Avanti".
     const submitLike = !isLink && (inForm || typeSubmit) && SUBMIT_RE.test(label) && !NEXT_RE.test(label)
-    buttons.push({ id: tag(el), key: keyFor(`button:${label}`), label, kind: isLink ? 'link' : 'button', submit_like: submitLike, entry_like: submitLike && ENTRY_RE.test(label) })
+    // Sprint 95: "entry_like" anche fuori dal modulo (es. "Apply for this
+    // role" che apre il modulo a passi): non è mai il pulsante d'invio.
+    buttons.push({ id: tag(el), key: keyFor(`button:${label}`), label, kind: isLink ? 'link' : 'button', submit_like: submitLike, entry_like: ENTRY_RE.test(label) })
   }
 
   const errors = []

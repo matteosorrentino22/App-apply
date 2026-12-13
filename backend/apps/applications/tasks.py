@@ -51,6 +51,9 @@ SHORT_REASONS = {
     Reason.SITE_BLOCKED: gettext_lazy("il sito non permette l'accesso al nostro assistente"),
     Reason.UNREADABLE: gettext_lazy("non riusciamo a leggere l'annuncio sul sito dell'azienda"),
     Reason.CERTIFICATE: gettext_lazy("il certificato di sicurezza del sito non è verificabile"),
+    # Sprint 95.
+    Reason.UNREACHABLE: gettext_lazy("il sito non risponde al nostro assistente"),
+    Reason.POSTING_CLOSED: gettext_lazy("l'annuncio non è più disponibile"),
 }
 
 
@@ -199,7 +202,7 @@ def _finish(application, status, reason="", error="", **fields):
 
 
 def _fill(application):
-    from .agent import Agent, RunState
+    from .agent import Agent, RunState, fresh_plan
     from .browser import FormBlocked, FormSession
     from .package import build_package
 
@@ -209,9 +212,10 @@ def _fill(application):
     if package.cv is None:
         _finish(application, Status.TO_COMPLETE, error="CV mancante")
         return "no_cv"
-    previous_plan = list(application.fill_plan or [])
+    previous_plan = fresh_plan(list(application.fill_plan or []), package.text)
     state = RunState()
     outcome, error, screenshot = None, "", b""
+    unreachable = False
     session = None
     try:
         with FormSession(application.form_url) as session:
@@ -233,7 +237,8 @@ def _fill(application):
             if outcome.kind in ("ready", "needs_input"):
                 screenshot = session.screenshot()
     except FormBlocked as exc:
-        error = f"pagina non raggiungibile: {exc}"
+        error = f"pagina non raggiungibile: {exc.detail or exc}"
+        unreachable = exc.unreachable
     except Exception as exc:
         logger.exception("Candidatura %s: errore dell'agente", application.pk)
         error = f"{type(exc).__name__}: {str(exc)[:300]}"
@@ -252,6 +257,13 @@ def _fill(application):
         # L'utente ha segnato la candidatura a mano o l'ha rimossa nel frattempo.
         JobApplication.objects.filter(pk=application.pk).update(**common)
         return "superseded"
+    if outcome is None and unreachable:
+        # Sprint 95: il sito non risponde al nostro server (connessione
+        # rifiutata o scaduta): non è un errore nostro, la fa l'utente.
+        _finish(application, Status.MANUAL_REQUIRED, reason=Reason.UNREACHABLE, error=error, **common)
+        _log(application, False, error + tls)
+        notify(application, "manual")
+        return "unreachable"
     if outcome is None:
         _finish(application, Status.FAILED, reason=Reason.ERROR, error=error, **common)
         _log(application, False, error + tls)
@@ -325,6 +337,18 @@ def _submit(application):
         _save_screenshot(application, "confirmation_screenshot", screenshot)
         _finish(application, Status.MANUAL_REQUIRED, reason=Reason.SUBMIT_UNVERIFIED)
         notify(application, "manual")
+    elif result == "not_clicked":
+        # Sprint 95: il pulsante era coperto e il clic non è mai partito:
+        # nessun invio, si può riprovare.
+        _save_screenshot(application, "form_screenshot", screenshot)
+        _finish(application, Status.FAILED, reason=Reason.ERROR, error="il clic d'invio non è partito: un elemento della pagina copre il pulsante")
+        notify(application, "failed")
+    elif result == "captcha":
+        # Sprint 95: prova anti-robot visibile all'invio, nessuna richiesta
+        # d'invio partita: la candidatura la completa l'utente.
+        _save_screenshot(application, "form_screenshot", screenshot)
+        _finish(application, Status.MANUAL_REQUIRED, reason=Reason.CAPTCHA, error="verifica anti-robot all'invio: candidatura non partita")
+        notify(application, "manual")
     elif result == "rejected":
         _save_screenshot(application, "form_screenshot", screenshot)
         _finish(application, Status.FAILED, reason=Reason.ERROR, error="il sito ha rifiutato l'invio: " + " | ".join(errors)[:400])
@@ -349,7 +373,7 @@ def _submit(application):
 
 LinkState = JobApplication.LinkState
 OUTCOME_REASONS = {"account": Reason.LOGIN_REQUIRED, "captcha": Reason.CAPTCHA, "blocked": Reason.SITE_BLOCKED,
-                   "unreadable": Reason.UNREADABLE}
+                   "unreadable": Reason.UNREADABLE, "closed": Reason.POSTING_CLOSED}
 
 
 @shared_task(bind=True)

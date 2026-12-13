@@ -72,6 +72,53 @@ EMBED_BLOCKLIST = (
     "crisp.chat", "livechatinc.com", "hubspot.com", "cookiebot.com", "usercentrics.eu", "onetrust.com",
     "cookielaw.org", "trustarc.com", "didomi.io", "hotjar.com", "maps.google.com", "openstreetmap.org",
 )
+# Sprint 95: widget dei captcha (iframe) che il modulo usa per il proprio
+# invio, anche invisibili (es. Lever chiama hCaptcha al clic su "Submit" e
+# invia solo quando il widget risponde). Si lasciano caricare come in un
+# browser normale, senza mai leggerli né risolverli: se chiedono una prova
+# visibile, la candidatura va all'utente (motivo captcha).
+CAPTCHA_WIDGET_DOMAINS = ("hcaptcha.com", "recaptcha.net", "challenges.cloudflare.com")
+CAPTCHA_PATH_RE = re.compile(r"^/recaptcha/")
+# Sprint 95: errori di rete all'apertura (il sito non risponde al nostro
+# server): motivo "unreachable", non un errore nostro.
+UNREACHABLE_RE = re.compile(
+    r"ERR_(CONNECTION_(REFUSED|RESET|CLOSED|TIMED_OUT|FAILED)|NAME_NOT_RESOLVED|TIMED_OUT|ADDRESS_UNREACHABLE|"
+    r"INTERNET_DISCONNECTED|NETWORK_CHANGED|EMPTY_RESPONSE)|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|"
+    r"EHOSTUNREACH|ENETUNREACH|socket hang up|[Tt]imeout \d+ms exceeded|timed out"
+)
+# Sprint 95: banner dei cookie che coprono il modulo (es. il velo scuro di
+# OneTrust intercetta il clic d'invio). Solo dentro i contenitori del
+# consenso: prima "rifiuta"/"solo necessari", poi "chiudi", infine "accetta".
+CONSENT_JS = """() => {
+  const visible = (el) => {
+    const style = window.getComputedStyle(el)
+    const rect = el.getBoundingClientRect()
+    return style.visibility !== 'hidden' && style.display !== 'none' && rect.width > 0 && rect.height > 0
+  }
+  const BOXES = '#onetrust-consent-sdk, #onetrust-banner-sdk, #onetrust-pc-sdk, #CybotCookiebotDialog, #usercentrics-root, ' +
+    '#didomi-host, #truste-consent-track, .osano-cm-window, .cc-window, #cookie-law-info-bar, ' +
+    '[id*="cookie" i], [class*="cookie" i], [id*="consent" i], [class*="consent" i], [aria-label*="cookie" i]'
+  const IDS = ['#onetrust-reject-all-handler', '.ot-pc-refuse-all-handler', '#CybotCookiebotDialogBodyButtonDecline',
+    '#CybotCookiebotDialogBodyLevelButtonLevelOptinDeclineAll']
+  const REJECT = /^(reject( all| all cookies)?|decline( all)?|refuse( all)?|deny( all)?|only (necessary|essential|required)( cookies)?|(use |allow |accept )?(only )?(strictly )?(necessary|essential|required) (cookies )?only|necessary cookies|continue without accepting|alle ablehnen|ablehnen|nur (notwendige|erforderliche|essenzielle)( cookies)?( akzeptieren| zulassen)?|rifiuta( tutti| tutto)?|solo (cookie )?(necessari|essenziali|tecnici)|tout refuser|refuser( tout)?|continuer sans accepter|rechazar( todo| todas)?)$/i
+  const CLOSE = /^(close|chiudi|schliessen|schließen|fermer|cerrar|×|✕|x)$/i
+  const ACCEPT = /^(accept( all)?( cookies)?|allow( all)?( cookies)?|agree|i agree|ok|got it|alle akzeptieren|akzeptieren|zustimmen|alle zulassen|accetta( tutti| tutto)?|accetto|tout accepter|accepter|j'accepte|aceptar( todo| todas)?)$/i
+  const label = (el) => (el.innerText || el.value || el.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim()
+  const boxes = Array.from(document.querySelectorAll(BOXES)).filter((box) => box !== document.body && box !== document.documentElement && visible(box))
+  if (!boxes.length) return ''
+  const buttons = []
+  for (const box of boxes) {
+    for (const el of box.querySelectorAll('button, a[role="button"], [role="button"], input[type="button"], input[type="submit"]')) {
+      if (visible(el) && !buttons.includes(el)) buttons.push(el)
+    }
+  }
+  const pick = IDS.map((sel) => document.querySelector(sel)).find((el) => el && visible(el)) ||
+    buttons.find((el) => REJECT.test(label(el))) || buttons.find((el) => CLOSE.test(label(el)) ||
+    CLOSE.test(el.getAttribute('aria-label') || '')) || buttons.find((el) => ACCEPT.test(label(el)))
+  if (!pick) return ''
+  pick.click()
+  return label(pick) || 'close'
+}"""
 FORM_LIKE_JS = """() => {
   const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
   const fields = Array.from(document.querySelectorAll('input, textarea, select')).filter((el) =>
@@ -100,6 +147,9 @@ def ats_name(host):
 class FormBlocked(Exception):
     """Pagina non raggiungibile o fuori dai domini permessi."""
 
+    unreachable = False
+    detail = ""
+
 
 class ElementNotFound(Exception):
     pass
@@ -107,6 +157,20 @@ class ElementNotFound(Exception):
 
 class ValueNotAccepted(Exception):
     """Sprint 94: il campo è rimasto vuoto dopo la compilazione."""
+
+
+class ClickBlocked(Exception):
+    """Sprint 95: un altro elemento copre il pulsante e Playwright non ha mai
+    fatto il clic (nemmeno dopo aver chiuso il banner dei cookie)."""
+
+
+def _not_dispatched(exc):
+    # Playwright riprova il clic finché l'elemento sotto il puntatore non è
+    # il pulsante: se scade così, il clic non è mai arrivato al pulsante (nel
+    # log compare anche "performing click action", ma l'evento è fermato
+    # prima di raggiungere la pagina; un clic fatto ha "click action done").
+    text = str(exc)
+    return "intercepts pointer events" in text and "click action done" not in text
 
 
 _DAY_FIRST_DATE_RE = re.compile(r"^\s*(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})\s*$")
@@ -162,6 +226,12 @@ class FormSession:
         self.tls_events = []
         self._opening = False
         self._redirects = 0
+        # Sprint 95: richieste che scrivono (POST, PUT…) verso i domini del
+        # modulo, per sapere se un invio è partito; errore di rete
+        # dell'ultima apertura; banner dei cookie chiusi.
+        self.writes = []
+        self.fetch_error = ""
+        self.consent_closed = []
         self._playwright = None
         self._browser = None
         self.page = None
@@ -257,6 +327,28 @@ class FormSession:
         self.embedded_hosts.add(host)
         return True
 
+    def _captcha_widget(self, request, url, host):
+        """Sprint 95: iframe di un widget captcha (mai la pagina principale)."""
+        if not (host_matches(host, CAPTCHA_WIDGET_DOMAINS) or (host_matches(host, ("google.com",)) and CAPTCHA_PATH_RE.match(urlsplit(url).path))):
+            return False
+        try:
+            return request.frame is not self.page.main_frame
+        except Exception:
+            return False
+
+    def _is_main(self, request):
+        try:
+            return self.page is not None and request.frame == self.page.main_frame
+        except Exception:
+            return False
+
+    def form_writes(self, since=0):
+        """Sprint 95: richieste che scrivono verso i domini del modulo (o
+        degli iframe del modulo) dopo la posizione `since`."""
+        hosts = self.writes[since:]
+        return [h for h in hosts if (host_matches(h, self.allowed_domains) or h in self.embedded_hosts or h in _allowed_private_hosts())
+                and not host_matches(h, CAPTCHA_WIDGET_DOMAINS)]
+
     def _guard(self, route):
         request = route.request
         url = request.url
@@ -268,11 +360,13 @@ class FormSession:
         if request.resource_type in BLOCKED_RESOURCES:
             return route.abort("blockedbyclient")
         host = (urlsplit(url).hostname or "").lower()
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            self.writes.append(host)
         if request.resource_type != "document":
             if host in self.tls_hosts:
                 return self._fulfill_with_tls(route, request, url, host, document=False)
             return route.continue_()
-        if not self._document_allowed(url) and not self._embed_allowed(request, host):
+        if not self._document_allowed(url) and not self._captcha_widget(request, url, host) and not self._embed_allowed(request, host):
             self.blocked.append(host or url[:60])
             return route.abort("blockedbyclient")
         if host in self.tls_hosts:
@@ -281,10 +375,12 @@ class FormSession:
         # reindirizzamenti, così ogni passo torna qui ed è controllato.
         try:
             response = route.fetch(max_redirects=0)
-        except Exception:
+        except Exception as exc:
             # Sprint 93: forse la catena del certificato è incompleta.
             if urlsplit(url).scheme == "https" and self._repair_tls(url, host):
                 return self._fulfill_with_tls(route, request, url, host, document=True)
+            if UNREACHABLE_RE.search(str(exc)) and self._is_main(request):
+                self.fetch_error = f"{host}: {str(exc)[:150]}"
             return route.abort("failed")
         if not self._document_response(request, url, response.status, response.headers):
             return route.abort("blockedbyclient")
@@ -359,10 +455,16 @@ class FormSession:
 
     # -- navigazione -----------------------------------------------------
     def goto(self, url, timeout_ms=None, settle_ms=5000):
+        self.fetch_error = ""
         try:
             self.page.goto(url, wait_until="domcontentloaded", **({"timeout": timeout_ms} if timeout_ms else {}))
         except Exception as exc:
-            raise FormBlocked(str(exc)[:200]) from exc
+            blocked = FormBlocked(str(exc)[:200])
+            # Sprint 95: il sito non risponde (connessione rifiutata, scaduta,
+            # nome inesistente): non è un errore nostro né un blocco anti-bot.
+            blocked.unreachable = bool(self.fetch_error or UNREACHABLE_RE.search(str(exc)))
+            blocked.detail = self.fetch_error or str(exc)[:200]
+            raise blocked from exc
         self.settle(settle_ms)
         if not self._document_allowed(self.page.url):
             raise FormBlocked("dominio non permesso")
@@ -373,6 +475,35 @@ class FormSession:
             self.goto(self.start_url)
         finally:
             self._opening = False
+        self.dismiss_consent()
+
+    def dismiss_consent(self):
+        """Sprint 95: chiude il banner dei cookie della pagina (solo i
+        contenitori del consenso). Restituisce il testo del pulsante premuto."""
+        try:
+            clicked = self.page.main_frame.evaluate(CONSENT_JS)
+        except Exception:
+            return ""
+        if clicked:
+            self.consent_closed.append(clicked[:40])
+            self.page.wait_for_timeout(600)
+        return clicked
+
+    def _click(self, locator):
+        try:
+            locator.click()
+        except Exception as exc:
+            if not _not_dispatched(exc):
+                raise
+            # Banner dei cookie sopra il pulsante: si chiude e si riprova una volta.
+            if not self.dismiss_consent():
+                raise ClickBlocked(str(exc)[:200]) from exc
+            try:
+                locator.click()
+            except Exception as again:
+                if _not_dispatched(again):
+                    raise ClickBlocked(str(again)[:200]) from again
+                raise
 
     def wait_quiet(self, timeout_ms=15000, quiet_ms=700):
         """Sprint 94: aspetta che non ci siano richieste di pagina, script o
@@ -457,7 +588,7 @@ class FormSession:
     def fill(self, element_id, value, kind="text"):
         frame, locator = self._locator(element_id)
         if kind == "combobox":
-            locator.click()
+            self._click(locator)
             locator.fill(value)
             time.sleep(0.8)
             option = frame.locator('[role="option"]').filter(has_text=value).first
@@ -467,9 +598,10 @@ class FormSession:
                 locator.press("Enter")
             return
         if locator.evaluate("el => el.isContentEditable"):
-            locator.click()
+            self._click(locator)
             locator.press("Control+A")
             locator.type(value)
+            self._blur(locator)
             return
         is_date = locator.evaluate("el => el.type") == "date"
         if is_date:
@@ -480,12 +612,22 @@ class FormSession:
             if is_date:  # formato non valido per <input type="date">
                 raise ValueNotAccepted(element_id)
             raise
+        # Sprint 95: alcuni ATS (es. Phenom) convalidano il campo solo quando
+        # lo si lascia ("change"/"blur"): senza, l'email resta "non valida".
+        self._blur(locator)
         try:
             accepted = locator.input_value(timeout=2000)
         except Exception:
             return  # campo sostituito dal sito dopo la compilazione: non si controlla
         if value.strip() and not accepted:
             raise ValueNotAccepted(element_id)
+
+    @staticmethod
+    def _blur(locator):
+        try:
+            locator.blur(timeout=2000)
+        except Exception:
+            pass
 
     def select(self, element_id, option, kind="select"):
         frame, locator = self._locator(element_id)
@@ -494,8 +636,10 @@ class FormSession:
             radios = frame.locator(f'input[type="radio"][name="{name}"]') if name else locator
             for index in range(radios.count()):
                 radio = radios.nth(index)
+                # Sprint 95: lo stesso testo dell'opzione mostrato all'agente
+                # (snapshot.js lo segna su ogni pulsante radio).
                 label = radio.evaluate(
-                    "el => ((el.labels && el.labels[0] && el.labels[0].innerText) || el.value || '').replace(/\\s+/g, ' ').trim()"
+                    "el => (el.dataset.aaOption || (el.labels && el.labels[0] && el.labels[0].innerText) || el.value || '').replace(/\\s+/g, ' ').trim()"
                 )
                 if label.lower() == option.lower() or (option.lower() in label.lower() and len(option) > 2):
                     radio.check(force=True)
@@ -535,7 +679,7 @@ class FormSession:
         if href and href.startswith(("http://", "https://")) and self._document_allowed(href):
             self.goto(href)
             return self.page.url != url_before
-        locator.click()
+        self._click(locator)
         self.settle()
         return self.page.url != url_before
 

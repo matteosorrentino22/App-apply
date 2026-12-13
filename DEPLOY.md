@@ -312,6 +312,17 @@ Migrazione `applications/0007_sprint94_not_received` (solo le scelte del motivo:
 3. **Verifiche:** coerenza dello stack; `0007` applicata; `worker-apply` pronto sulla coda `apply`; home, API e Admin 200; nessun errore nei log. Le candidature già in "invio non confermato" mostrano subito la domanda "È arrivata l'email di conferma?".
 4. **Ritorno indietro** (solo se necessario): candidature con motivo `not_received` da riportare a `failed`/`error` in Admin, `migrate applications 0006` e codice della versione precedente.
 
+### 4.19 Rilasci dello Sprint 95 (candidature automatiche che partono davvero)
+
+Solo per lo Sprint 95 il committente ha autorizzato rilasci tra un tentativo e l'altro delle candidature di prova; la procedura è sempre questa.
+
+**R1** — migrazione `applications/0008_sprint95_reasons` (solo le scelte: motivi `unreachable`, `posting_closed`, esito `closed`). Nessuna dipendenza, variabile d'ambiente o servizio nuovo; informativa invariata (1.5): il browser lascia caricare i widget anti-robot che il modulo usa per il proprio invio (senza risolverli) e chiude i banner dei cookie preferendo "Rifiuta".
+
+1. **Backup** del database (§6) e coerenza dello stack (§4.3); nessuna raccolta, ricerca del modulo o candidatura in corso (stati `queued`, `running`, `submitting`; `link_state` `searching`/`checking`; `celery inspect active` vuoto).
+2. **Tag** delle immagini attuali (`app-apply-<servizio>:pre-sprint95-rN`), fast-forward di `main`, **build** di `web worker worker-apply beat` una alla volta, poi `frontend-build`; **avvio** con `up -d`.
+3. **Verifiche:** coerenza dello stack; migrazione applicata; `worker-apply` pronto sulla coda `apply`; home, API e Admin 200; nessun errore nei log.
+4. **Ritorno indietro** (solo se necessario): candidature con i motivi nuovi da riportare a `failed`/`error` in Admin, `migrate applications 0007`, immagini `pre-sprint95-rN`.
+
 ## 5. Task schedulati (Celery Beat, `DatabaseScheduler`)
 
 Creati da migrazioni dati (modificabili da Django Admin → Periodic tasks):
