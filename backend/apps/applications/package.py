@@ -6,7 +6,7 @@ import json
 from dataclasses import dataclass, field
 from datetime import date
 
-from apps.jobs.serializers import cover_letter_download_filename, cv_download_filename
+from apps.jobs.serializers import _build_full_name_for_filename, _sanitize_filename_part
 
 from .models import ApplicationAnswers
 
@@ -119,6 +119,17 @@ def _answers_rows(answers, consent):
     return rows
 
 
+# Sprint 95 (R5): alcuni portali scartano in silenzio i file con un nome
+# lungo (uno dal 59° carattere, senza errori nella pagina): nei moduli il
+# file ha un nome breve, senza il titolo dell'annuncio.
+UPLOAD_NAME_MAX = 50
+
+
+def upload_filename(prefix, user):
+    stem = _sanitize_filename_part(f"{prefix} {_build_full_name_for_filename(user)}")
+    return f"{stem[:UPLOAD_NAME_MAX - 4].rstrip(' -_.')}.pdf"
+
+
 def current_user_answers(application, answers):
     """Sprint 95: risposte date per questa candidatura ancora valide. Della
     stessa domanda resta l'ultima risposta; una domanda salvata anche tra le
@@ -205,8 +216,8 @@ def build_package(application):
     cover_bytes = _document_bytes(cover_document) if cover_document else None
     return Package(
         text=text,
-        cv=Document(cv_download_filename(job), cv_bytes) if cv_bytes else None,
-        cover_letter=Document(cover_letter_download_filename(job), cover_bytes) if cover_bytes else None,
+        cv=Document(upload_filename("CV", user), cv_bytes) if cv_bytes else None,
+        cover_letter=Document(upload_filename("Cover letter", user), cover_bytes) if cover_bytes else None,
         has_sensitive_consent=consent,
         language=user.interface_language or "it",
         answered=frozenset(

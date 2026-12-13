@@ -223,6 +223,29 @@ class FakeFormsTests(TestCase):
             plan = [{"page": 1, "op": "select", "key": radio["key"], "value": "No", "source": "answers"}]
             self.assertEqual(agent.replay(plan), 0)
 
+    def test_the_uploaded_cv_has_a_short_name_the_portal_accepts(self):
+        # Caso reale (R5): un portale scartava in silenzio il CV con il nome
+        # "CV <nome> - <titolo dell'annuncio>.pdf" (62 caratteri).
+        from apps.jobs.serializers import cv_download_filename
+
+        from .package import build_package
+
+        user = _user("upload95@example.com")
+        user.first_name, user.last_name = "Maria Antonietta", "Rossi Bianchi"
+        user.save()
+        application = _ready_application(user)
+        application.job.title = "Global Senior Product Lead Logistics Solutions (m/f/d)"
+        application.job.save()
+        self.assertGreater(len(cv_download_filename(application.job)), 58)
+        package = build_package(application)
+        self.assertEqual(package.cv.name, "CV Maria Antonietta Rossi Bianchi.pdf")
+        with FormSession(f"{self.base}/sprint95_upload_name.html") as session:
+            session.open()
+            agent = Agent(session, package)
+            upload = next(f for f in agent.refresh()["fields"] if f["kind"] == "file")
+            self.assertFalse(agent._execute("upload_file", {"field_id": upload["id"], "document": "cv"})[2])
+            self.assertEqual(session.page.evaluate("window.__uploaded || null"), package.cv.name)
+
     def test_apply_for_this_role_opens_the_form_and_is_never_the_submit(self):
         cv = Document("CV Maria Rossi.pdf", b"%PDF-1.4 test")
         with FormSession(f"{self.base}/sprint95_wizard.html") as session:
@@ -586,6 +609,15 @@ class LiveServiceTests(TestCase):
 
 
 class PackagePrecedenceTests(TestCase):
+    def test_upload_names_stay_short(self):
+        from .package import UPLOAD_NAME_MAX, upload_filename
+
+        user = SimpleNamespace(first_name="Maria Antonietta Carlotta Federica", last_name="Rossi Bianchi Verdi Neri", email="x@example.com")
+        name = upload_filename("Cover letter", user)
+        self.assertLessEqual(len(name), UPLOAD_NAME_MAX)
+        self.assertTrue(name.startswith("Cover letter Maria") and name.endswith(".pdf"))
+        self.assertEqual(upload_filename("CV", SimpleNamespace(first_name="", last_name="", email="x@example.com")), "CV x@example.com.pdf")
+
     def test_standard_answer_wins_over_an_old_answer_for_the_same_question(self):
         from .models import ApplicationAnswers
         from .package import build_package

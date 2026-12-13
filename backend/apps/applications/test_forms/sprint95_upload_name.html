@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Apply (modulo finto Sprint 95)</title></head>
+<body>
+  <!-- Modulo finto per i test dello Sprint 95: come un portale reale, scarta
+       in silenzio il CV con un nome di 59 caratteri o più (il campo resta
+       pieno, ma il sito non carica nulla e non lo mostra). -->
+  <form id="apply">
+    <label for="cv">CV Upload</label>
+    <input type="file" id="cv" name="cv">
+    <p id="uploaded"></p>
+    <button type="submit">Submit</button>
+  </form>
+  <script>
+    document.getElementById('cv').addEventListener('change', (event) => {
+      const file = event.target.files[0]
+      if (!file || file.name.length > 58) return
+      window.__uploaded = file.name
+      document.getElementById('uploaded').textContent = file.name + ' Download'
+    })
+  </script>
+</body>
+</html>
