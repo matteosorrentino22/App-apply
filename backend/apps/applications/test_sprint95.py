@@ -266,6 +266,24 @@ class FakeFormsTests(TestCase):
             self.assertIn("Full name *", labels)
             self.assertEqual(session.page.evaluate("window.__sent || 0"), 0)
 
+    def test_review_page_without_fields_at_the_end_of_a_filled_wizard_is_ready(self):
+        # Caso reale (R6): l'ultimo passo di un modulo a passi è un riepilogo
+        # senza campi con "Submit": la regola di R1 lo rifiutava.
+        with FormSession(f"{self.base}/sprint95_review.html") as session:
+            session.open()
+            agent = Agent(session, _package())
+            name = next(f for f in agent.refresh()["fields"] if f["label"].startswith("Full name"))
+            self.assertFalse(agent._execute("fill_field", {"field_id": name["id"], "value": "Maria Rossi", "source": "profile"})[2])
+            next_button = next(b for b in agent.refresh()["buttons"] if b["label"] == "Next")
+            self.assertFalse(agent._execute("click", {"element_id": next_button["id"]})[2])
+            snapshot = agent.refresh()
+            self.assertFalse([f for f in snapshot["fields"] if not f.get("hidden")])
+            submit_button = next(b for b in snapshot["buttons"] if b["label"] == "Submit")
+            _text, outcome, error = agent._execute("ready_to_submit", {"submit_button_id": submit_button["id"]})
+            self.assertFalse(error)
+            self.assertEqual(outcome.kind, "ready")
+            self.assertEqual(session.page.evaluate("window.__sent || 0"), 0)
+
     # -- annuncio chiuso --------------------------------------------------
     def test_closed_posting_is_recognised(self):
         with FormSession(f"{self.base}/sprint95_closed.html", any_public_host=True) as session:

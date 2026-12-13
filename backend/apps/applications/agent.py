@@ -499,7 +499,11 @@ class Agent:
                 return "Errore: id del pulsante d'invio non trovato in questa pagina.", None, True
             # Sprint 95: un pulsante che apre il modulo ("Apply for this role")
             # in una pagina senza modulo visibile non è l'invio.
-            if self._entry_allowed(button) or not any(not f.get("hidden") for f in snapshot["fields"]):
+            # Sprint 95 (R6): una pagina senza campi è ammessa se è il riepilogo
+            # di un modulo a passi già compilato (qualcosa di visibile compilato
+            # nelle pagine prima).
+            filled_before = any(entry["op"] != "click" and not entry.get("hidden") for entry in self.state.plan)
+            if self._entry_allowed(button) or (not filled_before and not any(not f.get("hidden") for f in snapshot["fields"])):
                 return ("Errore: in questa pagina non c'è un modulo compilato. Se il pulsante apre il modulo, premilo con click "
                         "e compila i campi."), None, True
             current = self.refresh()

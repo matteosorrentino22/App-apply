@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Apply (modulo finto Sprint 95)</title></head>
+<body>
+  <!-- Modulo finto per i test dello Sprint 95: modulo a passi che finisce
+       con una pagina di riepilogo senza campi e il pulsante "Submit". -->
+  <h1>Sales Director</h1>
+  <section id="step1">
+    <label>Full name * <input id="name" required></label>
+    <button type="button" id="next">Next</button>
+  </section>
+  <section id="review" hidden>
+    <h2>Review your application</h2>
+    <p id="summary"></p>
+    <button type="button" id="submit">Submit</button>
+  </section>
+  <p id="thanks" hidden>Thank you for applying!</p>
+  <script>
+    document.getElementById('next').addEventListener('click', () => {
+      if (!document.getElementById('name').value) return
+      document.getElementById('summary').textContent = 'Full name: ' + document.getElementById('name').value
+      document.getElementById('step1').hidden = true
+      document.getElementById('review').hidden = false
+    })
+    document.getElementById('submit').addEventListener('click', () => {
+      window.__sent = (window.__sent || 0) + 1
+      document.getElementById('review').hidden = true
+      document.getElementById('thanks').hidden = false
+    })
+  </script>
+</body>
+</html>
