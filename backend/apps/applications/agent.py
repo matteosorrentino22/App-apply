@@ -405,6 +405,9 @@ class Agent:
             if document is None:
                 raise ValueError("documento mancante")
             self.session.upload(target["id"], document.as_upload())
+            # Sprint 95 (R10): nel piano e nel riepilogo il nome del file
+            # caricato adesso (es. il nome breve di R5), non quello di prima.
+            entry["value"] = document.name
 
     def refill_cleared(self, plan):
         current = self.refresh()

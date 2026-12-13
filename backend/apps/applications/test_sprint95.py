@@ -246,6 +246,20 @@ class FakeFormsTests(TestCase):
             self.assertFalse(agent._execute("upload_file", {"field_id": upload["id"], "document": "cv"})[2])
             self.assertEqual(session.page.evaluate("window.__uploaded || null"), package.cv.name)
 
+    def test_replay_shows_the_name_of_the_file_uploaded_now(self):
+        # Caso reale (R10): dopo R5 la ricompilazione caricava il nome breve,
+        # ma il riepilogo mostrava ancora il nome lungo del piano vecchio.
+        cv = Document("CV Maria Rossi.pdf", b"%PDF-1.4 test")
+        with FormSession(f"{self.base}/sprint95_upload_name.html") as session:
+            session.open()
+            agent = Agent(session, _package(cv=cv))
+            upload = next(f for f in agent.refresh()["fields"] if f["kind"] == "file")
+            plan = [{"page": 1, "op": "upload", "key": upload["key"], "label": upload["label"], "document": "cv",
+                     "value": "CV Maria Rossi - Global Senior Product Lead Logistics (mfd).pdf", "source": "cv"}]
+            self.assertEqual(agent.replay(plan), 1)
+            self.assertEqual(agent.summary()[0]["value"], "CV Maria Rossi.pdf")
+            self.assertEqual(session.page.evaluate("window.__uploaded || null"), "CV Maria Rossi.pdf")
+
     def test_apply_for_this_role_opens_the_form_and_is_never_the_submit(self):
         cv = Document("CV Maria Rossi.pdf", b"%PDF-1.4 test")
         with FormSession(f"{self.base}/sprint95_wizard.html") as session:
