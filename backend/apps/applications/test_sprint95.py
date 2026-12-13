@@ -382,13 +382,30 @@ class AgentRulesTests(TestCase):
             {"page": 1, "op": "select", "key": "select:years", "value": "5", "source": "profile"},
             {"page": 1, "op": "click", "key": "button:Next", "label": "Next"},
             {"page": 2, "op": "fill", "key": "text:salary", "value": "[RAL]", "source": "answers"},
+            # R7: valore ricavato dai dati ("+39" nel pacchetto), non superato.
+            {"page": 2, "op": "select", "key": "select:phoneCode", "value": "Italy (+39)", "source": "answers"},
         ]
-        package_text = "Indirizzo: Main Street 2, New City. Retribuzione: [RAL]"
+        package_text = "Indirizzo: Main Street 2, New City. Retribuzione: [RAL]. Prefisso: +39"
         kept = fresh_plan(plan, package_text)
         self.assertEqual([(e["key"], e.get("value")) for e in kept], [
             ("text:street", "Main Street 2"), ("text:motivation", "Riformulato dal CV"), ("select:years", "5"),
-            ("button:Next", None), ("text:salary", "[RAL]"),
+            ("button:Next", None), ("text:salary", "[RAL]"), ("select:phoneCode", "Italy (+39)"),
         ])
+
+    def test_repeated_required_labels_say_which_block_they_belong_to(self):
+        fields = [
+            {"id": "f1", "key": "text:t0", "kind": "text", "label": "Job Title*", "required": True, "value": "Analyst"},
+            {"id": "f2", "key": "text:c0", "kind": "text", "label": "Company*", "required": True, "value": "Uno"},
+            {"id": "f3", "key": "text:to0", "kind": "text", "label": "To*", "required": True, "value": ""},
+            {"id": "f4", "key": "text:t1", "kind": "text", "label": "Job Title*", "required": True, "value": "Consultant"},
+            {"id": "f5", "key": "text:c1", "kind": "text", "label": "Company*", "required": True, "value": "Uno"},
+            {"id": "f6", "key": "text:to1", "kind": "text", "label": "To*", "required": True, "value": ""},
+            {"id": "f7", "key": "text:city", "kind": "text", "label": "City*", "required": True, "value": ""},
+        ]
+        agent = Agent(_FakeSession(_snap(fields=fields)), _package(), state=RunState())
+        questions = agent._questions_for_empty_required()
+        self.assertEqual([q["label"] for q in questions], ["To* (Job Title* Analyst)", "To* (Job Title* Consultant)", "City*"])
+        self.assertEqual([q["field_label"] for q in questions], ["To*", "To*", "City*"])
 
 
 # --- R2: codice di verifica con la pagina aperta ---------------------------------

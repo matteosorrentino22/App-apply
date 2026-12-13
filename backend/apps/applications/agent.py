@@ -383,7 +383,8 @@ class Agent:
     def _questions_for_empty_required(self):
         current = self.refresh()
         questions = []
-        for f in current["fields"]:
+        labels = [(f.get("label") or "").strip() for f in current["fields"]]
+        for index, f in enumerate(current["fields"]):
             label = (f.get("label") or "").strip()
             if not f.get("required") or f.get("value") or f["kind"] == "file" or not label:
                 continue
@@ -391,7 +392,12 @@ class Agent:
                 if SENSITIVE_RE.search(label):
                     return []
                 continue
-            if label.lower() in self._answered():
+            question = label
+            if labels.count(label) > 1:
+                # Sprint 95 (R7): etichetta ripetuta (es. "To*" in ogni
+                # esperienza): la domanda dice a quale blocco si riferisce.
+                question = f"{label} ({_block_context(current['fields'], index)})".replace(" ()", "")
+            if question.lower() in self._answered() or (question == label and label.lower() in self._answered()):
                 # Sprint 94: l'utente ha già risposto e il campo è ancora
                 # vuoto: riproporre la domanda sarebbe un giro senza fine.
                 return []
@@ -401,7 +407,7 @@ class Agent:
                 kind, options = "yes_no", []
             else:
                 kind, options = ("number" if f.get("type") == "number" else "text"), []
-            questions.append({"id": f"q{len(questions) + 1}", "label": label[:300], "kind": kind,
+            questions.append({"id": f"q{len(questions) + 1}", "label": question[:300], "kind": kind,
                               "options": [str(o)[:120] for o in options], "field_label": label[:300]})
             if len(questions) >= MAX_QUESTIONS:
                 break
@@ -781,6 +787,22 @@ def click_submit(session, agent, submit_button):
     return "unverified", [], screenshot
 
 
+BLOCK_TITLE_RE = re.compile(r"title|role|position|job|titolo|ruolo|posizione|stelle|poste|intitul|school|university|universit|institution|istituto|schule|école|degree", re.I)
+BLOCK_NAME_RE = re.compile(r"company|employer|organi[sz]ation|azienda|società|datore|firma|unternehmen|arbeitgeber|entreprise|employeur", re.I)
+
+
+def _block_context(fields, index):
+    """Sprint 95 (R7): il valore che identifica il blocco di un campo con
+    un'etichetta ripetuta (titolo del ruolo o della scuola, altrimenti
+    l'azienda) tra gli 8 campi prima."""
+    before = [f for f in fields[max(0, index - 8):index] if f.get("value") and f["kind"] in ("text", "textarea", "select")]
+    for pattern in (BLOCK_TITLE_RE, BLOCK_NAME_RE):
+        found = next((f for f in reversed(before) if pattern.search(f.get("label") or "")), None)
+        if found:
+            return f"{(found.get('label') or '').strip()} {str(found['value'])[:80]}".strip()
+    return ""
+
+
 def fresh_plan(plan, package_text):
     """Sprint 95: piano da ripetere nella ripresa. Di più voci sullo stesso
     campo resta l'ultima; un valore dal profilo o dalle risposte standard che
@@ -794,7 +816,12 @@ def fresh_plan(plan, package_text):
             continue
         if entry["op"] in ("fill", "select") and entry.get("source") in ("answers", "profile"):
             value = " ".join(str(entry.get("value", "")).split()).lower()
-            if len(value) >= 4 and value not in text:
+            # Sprint 95 (R7): un valore ricavato dai dati ("Italy (+39)" dal
+            # prefisso "+39") non è superato: si scarta solo se nessuna sua
+            # parte (parole di 3 lettere o più, numeri di 2 cifre o più)
+            # compare più nel pacchetto.
+            parts = re.findall(r"[^\W\d_]{3,}|\d{2,}", value)
+            if len(value) >= 4 and value not in text and not any(part in text for part in parts):
                 continue
         kept.append(entry)
     return kept
