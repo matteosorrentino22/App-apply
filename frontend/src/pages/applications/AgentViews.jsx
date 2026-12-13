@@ -202,7 +202,7 @@ export function QuestionsView({ application, busy, onSubmit }) {
   )
 }
 
-const SOURCE_KEYS = ['answers', 'profile', 'cv', 'cover_letter', 'user', 'chosen', 'skipped']
+const SOURCE_KEYS = ['answers', 'profile', 'cv', 'cover_letter', 'user', 'chosen', 'skipped', 'credentials']
 const VISIBLE_ROWS = 5
 
 function rowValue(row, t) {
@@ -253,7 +253,7 @@ export function ReadyView({ application, busy, onSend, onCancel }) {
         {visible.map((row) => (
           <div key={row.key} className="flex flex-col gap-1 border-b border-border py-2.5 last:border-b-0" data-testid="application-summary-row">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[13px] text-muted-foreground">{row.label}</span>
+              <span className="text-[13px] text-muted-foreground">{row.kind === 'sign_in' ? t('applications.summarySignIn') : row.label}</span>
               <Badge variant={row.source === 'chosen' || row.source === 'skipped' ? 'wish' : 'neutral'} className="text-[11px]">
                 {t(`applications.source_${SOURCE_KEYS.includes(row.source) ? row.source : 'chosen'}`)}
               </Badge>

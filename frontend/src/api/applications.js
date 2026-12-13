@@ -72,3 +72,17 @@ export function setApplicationFormLink(jobId, url) {
 export function doApplicationByHand(jobId) {
   return apiFetch(`/api/jobs/${jobId}/application/by-hand/`, { method: 'POST' })
 }
+
+// Sprint 95 (strada A): accessi ai portali salvati dall'utente. La password
+// si manda solo al salvataggio e non torna mai indietro.
+export function fetchPortalCredentials() {
+  return apiFetch('/api/portal-credentials/')
+}
+
+export function savePortalCredential({ host, username, password }) {
+  return apiFetch('/api/portal-credentials/', { method: 'POST', body: { host, username, password } })
+}
+
+export function deletePortalCredential(id) {
+  return apiFetch(`/api/portal-credentials/${id}/`, { method: 'DELETE' })
+}

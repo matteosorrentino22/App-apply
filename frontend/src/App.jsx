@@ -21,6 +21,7 @@ import ProfilePage from './pages/ProfilePage'
 import ApplicationsPage from './pages/applications/ApplicationsPage'
 import ApplicationPage from './pages/applications/ApplicationPage'
 import AnswersPage from './pages/applications/AnswersPage'
+import PortalAccountsPage from './pages/applications/PortalAccountsPage'
 import LegalPage from './pages/LegalPage'
 import VerifyEmailPage from './pages/VerifyEmailPage'
 import ForgotPasswordPage from './pages/ForgotPasswordPage'
@@ -174,6 +175,15 @@ export default function App() {
                   element={
                     <ProtectedRoute>
                       <AnswersPage />
+                    </ProtectedRoute>
+                  }
+                />
+                {/* Sprint 95 (strada A): accessi ai portali salvati. */}
+                <Route
+                  path="/applications/accounts"
+                  element={
+                    <ProtectedRoute>
+                      <PortalAccountsPage />
                     </ProtectedRoute>
                   }
                 />

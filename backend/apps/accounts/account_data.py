@@ -14,7 +14,8 @@ from apps.cv.models import CoverLetterDocument, CoverLetterDraft, CVDocument, CV
 from apps.jobs.models import DailyQuota, Job, JobFilterPreset, RunLog
 from apps.notifications.models import PushSubscription
 from apps.profiles.models import Certification, Education, Experience, Language, Profile, Skill
-from apps.applications.models import ApplicationAnswers, JobApplication
+from apps.applications import credentials
+from apps.applications.models import ApplicationAnswers, JobApplication, PortalCredential
 from apps.searches.models import JobWish, SavedSearch
 
 from .models import AuthToken, LegalAcceptance
@@ -45,7 +46,9 @@ IT
   punteggi e motivazioni, documenti generati con il loro contenuto, bozze e
   cronologie delle chat, messaggi di networking, filtri salvati, quote
   giornaliere, sessioni attive, sottoscrizioni alle notifiche, registri delle
-  elaborazioni). La password non è inclusa (è conservata solo come hash).
+  elaborazioni, accessi ai portali salvati con sito e utente). Le password non
+  sono incluse (quella dell'app è conservata solo come hash, quelle dei
+  portali cifrate).
 - files/: i PDF dei CV e delle cover letter generati, la foto del profilo e gli
   screenshot delle candidature compilate dall'agente.
   Il campo "file" in dati.json indica il percorso del file in questo archivio.
@@ -56,8 +59,9 @@ EN
   applications, jobs with scores and
   reasons, generated documents with their content, drafts and chat histories,
   networking messages, saved filters, daily quotas, active sessions, push
-  subscriptions, processing logs). The password is not included (it is only
-  stored as a hash).
+  subscriptions, processing logs, saved portal sign-ins with site and user).
+  Passwords are not included (the app password is only stored as a hash,
+  portal passwords encrypted).
 - files/: the generated CV and cover letter PDFs, your profile photo and the
   screenshots of the applications filled in by the agent.
   The "file" field in dati.json is the path of the file in this archive.
@@ -137,6 +141,13 @@ def build_export(user):
         # con il consenso) e candidature.
         "application_answers": _rows(ApplicationAnswers.objects.filter(user=user), exclude=("user_id",)),
         "job_applications": job_applications,
+        # Sprint 95 (strada A): accessi ai portali salvati, con il sito e
+        # l'utente del portale; la password non è inclusa.
+        "portal_credentials": [
+            {"host": c.host, "username": credentials.decrypt(c.username), "last_result": c.last_result,
+             "last_used_at": c.last_used_at, "created_at": c.created_at, "updated_at": c.updated_at}
+            for c in PortalCredential.objects.filter(user=user)
+        ],
         "jobs": _rows(Job.objects.filter(user=user).order_by("id"), exclude=("user_id",)),
         "cv_documents": cv_documents,
         "cv_drafts": _rows(CVDraft.objects.filter(user=user).order_by("id"), exclude=("user_id",)),

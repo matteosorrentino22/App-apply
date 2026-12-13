@@ -677,6 +677,30 @@ export default function ApplicationPage() {
                       </Button>
                     ) : null}
                   </div>
+                  {/* Sprint 95 (strada A): portale con account. Con l'accesso
+                      salvato per il sito l'agente accede e compila. */}
+                  {['login_required', 'login_rejected'].includes(application.manual_reason) && application.form_url ? (
+                    <div className="flex flex-col gap-2 pt-1" data-testid="application-portal-login">
+                      <p className="text-sm text-muted-foreground">
+                        {application.saved_login ? t('applications.portalReady') : t('applications.portalHint')}
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {application.saved_login ? (
+                          <Button disabled={busy} onClick={() => run(retryApplication(jobId))} data-testid="application-portal-retry">
+                            {t('applications.portalRetry')}
+                          </Button>
+                        ) : null}
+                        <Button
+                          variant={application.saved_login ? 'text' : 'secondary'}
+                          onClick={() =>
+                            navigate(`/applications/accounts?host=${encodeURIComponent(application.form_host || '')}&next=/applications/${jobId}`)
+                          }
+                        >
+                          {application.saved_login ? t('applications.portalChange') : t('applications.portalAddShort')}
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
                 </ActionStep>
               </>
             )}

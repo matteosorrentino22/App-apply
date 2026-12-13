@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: App-apply\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-13 22:08+0100\n"
+"POT-Creation-Date: 2026-12-14 00:02+0100\n"
 "PO-Revision-Date: 2026-11-14 17:00+0100\n"
 "Last-Translator: App-apply\n"
 "Language-Team: English\n"
@@ -288,6 +288,14 @@ msgstr "At most %(max)s countries."
 msgid "Al massimo %(max)s risposte personalizzate."
 msgstr "At most %(max)s custom answers."
 
+#: apps/applications/serializers.py
+msgid "Indica l'indirizzo del portale (es. azienda.portale.com)."
+msgstr "Enter the portal address (e.g. company.portal.com)."
+
+#: apps/applications/serializers.py
+msgid "Scrivi la password."
+msgstr "Enter the password."
+
 #: apps/applications/services.py
 msgid "Le candidature sono incluse nel piano Executive."
 msgstr "Applications are included in the Executive plan."
@@ -474,9 +482,21 @@ msgstr "the website does not respond to our assistant"
 msgid "l'annuncio non è più disponibile"
 msgstr "the job is no longer available"
 
+#: apps/applications/tasks.py
+msgid "il portale non ha accettato l'accesso salvato"
+msgstr "the portal did not accept the saved sign-in"
+
 #: apps/applications/views.py
 msgid "L'invio è in corso: aspetta qualche minuto."
 msgstr "Sending in progress: wait a few minutes."
+
+#: apps/applications/views.py
+msgid "Gli accessi ai portali non sono disponibili."
+msgstr "Portal sign-ins are not available."
+
+#: apps/applications/views.py
+msgid "Hai raggiunto il numero massimo di accessi salvati."
+msgstr "You have reached the maximum number of saved sign-ins."
 
 #: apps/common/exceptions.py
 msgid "Troppe richieste: riprova più tardi."

@@ -312,6 +312,14 @@ Migrazione `applications/0006_sprint93_link_kind` (campi `link_kind` e `careers_
 
 **R8** — come R3: solo `browser.py` e `agent.py` (date a mese e anno dal calendario, prompt sui campi riempiti dal portale).
 
+**R9 — accessi ai portali (Parte 4, strada A)** — migrazione `applications/0010_sprint95_portal_credentials` (modello `PortalCredential`, motivo `login_rejected`); **informativa 1.6** (gli utenti la riaccettano al prossimo accesso); variabile nuova `PORTAL_CREDENTIALS_KEY` (chiave Fernet, vuota = funzione spenta, pagina "Accessi ai portali" con il solo avviso). Prima del rilascio la chiave si aggiunge al `.env` senza stamparla:
+
+```
+docker run --rm app-apply-web python -c "from cryptography.fernet import Fernet; print('PORTAL_CREDENTIALS_KEY=' + Fernet.generate_key().decode())" >> .env
+```
+
+La chiave **non si cambia**: con una chiave nuova gli accessi salvati non si leggono più (gli utenti li devono salvare di nuovo). Il backup del database contiene solo la forma cifrata; la chiave sta solo nel `.env` (conservarne una copia fuori dal server, in un posto sicuro, se si vuole poter ripristinare gli accessi da un backup).
+
 1. **Backup** del database (§6) e coerenza dello stack (§4.3); nessuna raccolta, ricerca del modulo o candidatura in corso.
 2. **Build** come §4.16 punto 3 (`web worker worker-apply beat`, poi `frontend-build`), **avvio** come §4.16 punto 4.
 3. **Verifiche:** coerenza dello stack; `0006` applicata; Admin → Form link searches con la colonna e il filtro "certificate" e il riepilogo dei certificati; lista Candidature con "Aggiorna" e la riga "Aggiornata alle …". Prima ricerca reale solo da un account Executive di prova del committente.
@@ -467,6 +475,12 @@ Su richiesta del titolare dell'account (mai di propria iniziativa), da `docker c
 ### 7.9 Ricompilare da capo una candidatura (piano azzerato, Sprint 95)
 
 Quando una candidatura "Pronta da inviare" o "Non riuscita" è stata compilata con un errore dell'agente poi corretto (es. pulsante d'ingresso scambiato per l'invio, valori superati), e **non è mai stato premuto l'invio** (`started_at` di un invio assente, nessun "invio non confermato"), dalla shell di `web`: stato `to_complete`, `fill_plan` vuoto, `submit_button` vuoto, `pending_questions` vuoto, `reason`/`error` vuoti, poi `services.maybe_start(application)`, che la rimette in coda se risposte standard e CV ci sono. Mai su una candidatura `submitting`, `submitted` o con motivo `submit_unverified`/`not_received` (blocco del doppio invio, Sprint 94). Annotare l'intervento in §9.
+
+### 7.10 Accessi ai portali (Sprint 95, strada A)
+
+- Gli accessi li salva e li cancella solo l'utente dalla pagina "Accessi ai portali"; non sono in Django Admin e non vanno mai letti, stampati o copiati a mano (né nei log né nelle note di §9).
+- Un accesso rifiutato dal portale (`last_result` = `rejected`) non si riprova finché l'utente non lo salva di nuovo; la candidatura resta "Da fare a mano" con `login_rejected`.
+- Chiave persa o cambiata: gli accessi esistenti non si decifrano più (l'agente fa handoff `login_required`); si cancellano (`PortalCredential.objects.all().delete()` dalla shell) e gli utenti li salvano di nuovo.
 
 ## 8. Sicurezza HTTP, log e conservazione (Sprint 66)
 

@@ -155,6 +155,12 @@ class ElementNotFound(Exception):
     pass
 
 
+class SignInFailed(Exception):
+    """Sprint 95 (strada A): accesso non eseguito (campo o pulsante non
+    utilizzabile). Mai con il testo dell'errore di Playwright, che potrebbe
+    contenere i valori scritti."""
+
+
 class ValueNotAccepted(Exception):
     """Sprint 94: il campo è rimasto vuoto dopo la compilazione."""
 
@@ -755,6 +761,36 @@ class FormSession:
                 locator.evaluate("el => el.click()")
             if locator.is_checked() != checked:
                 raise
+
+    def password_visible(self):
+        for frame in self._frames():
+            try:
+                if frame.locator('input[type="password"]:visible').count():
+                    return True
+            except Exception:
+                continue
+        return False
+
+    def sign_in(self, username_id, button_id, username, password):
+        """Sprint 95 (Parte 4, strada A): accesso con le credenziali salvate
+        dall'utente, scritte dal sistema (mai dal modello). True se dopo il
+        clic il campo password non c'è più (accesso riuscito)."""
+        try:
+            frame, user_field = self._locator(username_id)
+            user_field.fill(username)
+            password_field = frame.locator('input[type="password"]:visible').first
+            if not password_field.count():
+                raise ElementNotFound("password")
+            password_field.fill(password)
+            _, button = self._locator(button_id)
+            self._click(button)
+        except Exception:
+            raise SignInFailed() from None
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline and self.password_visible():
+            time.sleep(0.5)
+        self.wait_quiet(timeout_ms=10000)
+        return not self.password_visible()
 
     def upload(self, element_id, path):
         _, locator = self._locator(element_id)

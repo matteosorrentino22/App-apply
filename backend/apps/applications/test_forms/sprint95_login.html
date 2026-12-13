@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Careers portal (modulo finto Sprint 95)</title></head>
+<body>
+  <!-- Portale finto per i test dello Sprint 95 (strada A): la candidatura si
+       fa solo dopo l'accesso con email e password. Credenziali finte, valide
+       solo qui. Dopo l'accesso la pagina mostra l'email dell'utente (come i
+       portali reali), che l'agente non deve vedere. -->
+  <header id="who"></header>
+  <section id="login">
+    <h1>Sign in to apply</h1>
+    <form id="signin">
+      <label for="email">Email address</label>
+      <input type="email" id="email" name="email" required>
+      <label for="password">Password</label>
+      <input type="password" id="password" name="password" required>
+      <p id="error" role="alert"></p>
+      <button type="submit">Sign In</button>
+    </form>
+    <a href="#create" id="create">Create Account</a>
+  </section>
+  <section id="apply" hidden>
+    <h1>Your application</h1>
+    <form id="application">
+      <label for="name">Full name*</label>
+      <input type="text" id="name" name="name" required>
+      <button type="submit">Submit application</button>
+    </form>
+  </section>
+  <script>
+    window.__logins = 0
+    document.getElementById('create').addEventListener('click', () => { window.__created = (window.__created || 0) + 1 })
+    document.getElementById('signin').addEventListener('submit', (event) => {
+      event.preventDefault()
+      window.__logins += 1
+      const email = document.getElementById('email').value
+      const password = document.getElementById('password').value
+      setTimeout(() => {
+        if (email === 'maria@example.com' && password === 'S3cret pass!') {
+          document.getElementById('login').remove()
+          document.getElementById('apply').hidden = false
+          document.getElementById('who').textContent = 'Signed in as ' + email
+        } else {
+          document.getElementById('error').textContent = 'Invalid email or password.'
+        }
+      }, 300)
+    })
+    document.getElementById('application').addEventListener('submit', (event) => {
+      event.preventDefault()
+      window.__sent = (window.__sent || 0) + 1
+      document.body.innerHTML = '<h1>Thank you for applying</h1>'
+    })
+  </script>
+</body>
+</html>

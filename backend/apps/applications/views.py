@@ -8,14 +8,15 @@ from rest_framework.views import APIView
 from apps.cv.manual_generation import ManualGenerationRejected, start_background_cv_generation
 from apps.jobs.models import Job
 
-from . import services
-from .models import ApplicationAnswers, JobApplication
+from . import credentials, services
+from .models import ApplicationAnswers, JobApplication, PortalCredential
 from .serializers import (
     AnswerQuestionsSerializer,
     ApplicationAnswersSerializer,
     FormLinkSerializer,
     JobApplicationSerializer,
     OutcomeSerializer,
+    PortalCredentialSerializer,
 )
 
 # Sprint 90 (SPEC-DELTA A29–A33): API delle candidature, solo Executive (403
@@ -241,3 +242,49 @@ class ApplicationByHandView(_AgentActionView):
 
     def action(self, request, application):
         return services.do_it_by_hand(application)
+
+
+# Sprint 95 (Parte 4, strada A): accessi ai portali salvati dall'utente.
+# 503 se la chiave di cifratura non è configurata. La password non esce mai.
+MAX_PORTAL_CREDENTIALS = 50
+
+
+def _credentials_unavailable():
+    return Response({"detail": _("Gli accessi ai portali non sono disponibili."), "code": "credentials_unavailable"},
+                    status=status.HTTP_503_SERVICE_UNAVAILABLE)
+
+
+class PortalCredentialListView(APIView):
+    def get(self, request):
+        try:
+            services.ensure_available(request.user)
+        except services.ApplicationsNotAvailable as exc:
+            return _forbidden(exc)
+        items = PortalCredential.objects.filter(user=request.user)
+        return Response({"available": credentials.available(), "credentials": PortalCredentialSerializer(items, many=True).data})
+
+    def post(self, request):
+        try:
+            services.ensure_available(request.user)
+        except services.ApplicationsNotAvailable as exc:
+            return _forbidden(exc)
+        if not credentials.available():
+            return _credentials_unavailable()
+        serializer = PortalCredentialSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        existing = PortalCredential.objects.filter(user=request.user, host=data["host"]).exists()
+        if not existing and PortalCredential.objects.filter(user=request.user).count() >= MAX_PORTAL_CREDENTIALS:
+            return Response({"detail": _("Hai raggiunto il numero massimo di accessi salvati.")}, status=status.HTTP_400_BAD_REQUEST)
+        credential = credentials.save(request.user, data["host"], data["username"], data["password"])
+        return Response(PortalCredentialSerializer(credential).data, status=status.HTTP_200_OK if existing else status.HTTP_201_CREATED)
+
+
+class PortalCredentialDetailView(APIView):
+    def delete(self, request, pk):
+        try:
+            services.ensure_available(request.user)
+        except services.ApplicationsNotAvailable as exc:
+            return _forbidden(exc)
+        get_object_or_404(PortalCredential, pk=pk, user=request.user).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)

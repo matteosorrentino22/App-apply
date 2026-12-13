@@ -14,11 +14,16 @@ from .views import (
     ApplicationNotReceivedView,
     ApplicationSubmittedView,
     JobApplicationView,
+    PortalCredentialDetailView,
+    PortalCredentialListView,
 )
 
 urlpatterns = [
     path("application-answers/", ApplicationAnswersView.as_view(), name="application-answers"),
     path("applications/", ApplicationListView.as_view(), name="application-list"),
+    # Sprint 95 (strada A): accessi ai portali salvati dall'utente.
+    path("portal-credentials/", PortalCredentialListView.as_view(), name="portal-credentials"),
+    path("portal-credentials/<int:pk>/", PortalCredentialDetailView.as_view(), name="portal-credential"),
     path("jobs/<int:pk>/application/", JobApplicationView.as_view(), name="job-application"),
     path("jobs/<int:pk>/application/cv/", ApplicationCvView.as_view(), name="job-application-cv"),
     path("jobs/<int:pk>/application/cover-letter/skip/", ApplicationCoverLetterSkipView.as_view(), name="job-application-cover-skip"),

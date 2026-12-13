@@ -402,6 +402,9 @@ APPLY_QUEUE_MAX_WAIT_HOURS = int(os.environ.get("APPLY_QUEUE_MAX_WAIT_HOURS", "2
 APPLY_SAFETY_MAX_STEPS = int(os.environ.get("APPLY_SAFETY_MAX_STEPS", "300"))
 APPLY_SAFETY_MAX_MINUTES = int(os.environ.get("APPLY_SAFETY_MAX_MINUTES", "45"))
 APPLY_SAFETY_MAX_COST_USD = Decimal(os.environ.get("APPLY_SAFETY_MAX_COST_USD", "10"))
+# Sprint 95 (Parte 4, strada A): chiave Fernet per cifrare gli accessi ai
+# portali salvati dagli utenti (solo nel .env; vuota = funzione spenta).
+PORTAL_CREDENTIALS_KEY = os.environ.get("PORTAL_CREDENTIALS_KEY", "")
 
 # Ricerca del link al modulo (Sprint 92, SPEC-DELTA A35): cache per
 # azienda, Google via Apify, ATS, navigazione con Haiku 5.5. Reti di

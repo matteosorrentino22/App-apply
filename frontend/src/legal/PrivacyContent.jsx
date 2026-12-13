@@ -71,6 +71,9 @@ function PrivacyIt({ info, version, date, minAge }) {
             <strong>Compilazione automatica delle candidature</strong> (piano Executive): indirizzo del modulo dell'azienda, piano di compilazione (campo, valore inserito e da quale dato viene), riepilogo che confermi prima dell'invio, risposte che dai alle domande del modulo e <strong>screenshot</strong> del modulo compilato e della pagina di conferma.
           </li>
           <li>
+            <strong>Accessi ai portali delle aziende</strong> (facoltativi, piano Executive): sito del portale, utente o email e password che salvi tu per i portali che chiedono un account. Li usiamo <strong>solo</strong> per accedere a quel sito quando compiliamo una tua candidatura: li scrive il nostro sistema, <strong>non</strong> li riceve l'AI e non finiscono nei log. Sono conservati cifrati e puoi cancellarli in qualunque momento dalla pagina Accessi ai portali.
+          </li>
+          <li>
             <strong>Dati di terzi che inserisci o che compaiono nelle offerte:</strong> nome e profilo pubblico del
             recruiter indicati nell'annuncio; nome e profilo LinkedIn del destinatario di un messaggio di networking che
             scrivi tu. Ti chiediamo di inserirli solo se hai un motivo legittimo per contattare quella persona.
@@ -143,7 +146,8 @@ function PrivacyIt({ info, version, date, minAge }) {
             pagina del modulo, i dati del profilo, il CV e la cover letter generati per l'offerta e le risposte
             standard (i dati sensibili solo con il tuo consenso) e decide come compilare i campi. Il modulo{' '}
             <strong>non viene mai inviato senza la tua conferma</strong>: prima vedi il riepilogo di ciò che inviamo,
-            con la fonte di ogni valore.
+            con la fonte di ogni valore. Utente e password dei portali che salvi <strong>non</strong> vengono mai
+            inviati all'AI: l'accesso lo fa il nostro sistema.
           </li>
         </BulletList>
       </Section>
@@ -166,7 +170,9 @@ function PrivacyIt({ info, version, date, minAge }) {
             (dati di contatto, CV, cover letter, risposte) vanno all'azienda e al sistema che usa per le candidature
             (es. Greenhouse, Lever, Workday), che li trattano come titolari autonomi secondo la loro informativa. Per
             trovare il modulo un nostro assistente cerca l'annuncio sul sito carriere dell'azienda e sul suo sistema
-            per le candidature, aprendo solo pagine pubbliche: non si registra, non accede e non compila nulla.
+            per le candidature, aprendo solo pagine pubbliche: non si registra, non accede e non compila nulla. Se hai
+            salvato un accesso per il portale, il nostro sistema lo usa per accedere a quel sito durante la
+            compilazione: il portale riceve utente e password come quando accedi tu. Non creiamo mai account a tuo nome.
           </li>
           <li>
             <strong>Ricerca del modulo di candidatura</strong> (piano Executive): Apify (ricerche Google) riceve solo
@@ -214,6 +220,10 @@ function PrivacyIt({ info, version, date, minAge }) {
           <li>
             <strong>Account, profilo, offerte, documenti, bozze e chat:</strong> finché mantieni l'account. Se lo
             cancelli, li eliminiamo subito, insieme ai file (PDF e foto).
+          </li>
+          <li>
+            <strong>Accessi ai portali:</strong> finché non li cancelli o cancelli l'account; le copie di backup ne
+            contengono solo la forma cifrata.
           </li>
           <li>
             <strong>Screenshot e piano di compilazione delle candidature:</strong> 90 giorni dall'invio; per le
@@ -284,8 +294,9 @@ function PrivacyIt({ info, version, date, minAge }) {
       <Section title="11. Sicurezza">
         <p>
           Usiamo misure tecniche e organizzative adeguate: connessione cifrata (HTTPS), password e token conservati in
-          forma cifrata, accesso ai documenti consentito solo al proprietario tramite link temporanei, limiti ai
-          tentativi di accesso, aggiornamenti di sicurezza del server, backup.
+          forma cifrata, accessi ai portali cifrati con una chiave conservata fuori dal database, accesso ai documenti
+          consentito solo al proprietario tramite link temporanei, limiti ai tentativi di accesso, aggiornamenti di
+          sicurezza del server, backup.
         </p>
       </Section>
 
@@ -351,6 +362,9 @@ function PrivacyEn({ info, version, date, minAge }) {
           </li>
           <li>
             <strong>Automatic filling of applications</strong> (Executive plan): the address of the company's form, the filling plan (field, value entered and which data it comes from), the summary you confirm before sending, the answers you give to the form's questions and <strong>screenshots</strong> of the filled-in form and of the confirmation page.
+          </li>
+          <li>
+            <strong>Sign-ins to company portals</strong> (optional, Executive plan): the portal site, user name or email and password that you save for portals that require an account. We use them <strong>only</strong> to sign in to that site when we fill in one of your applications: our system types them, the AI does <strong>not</strong> receive them and they do not end up in logs. They are stored encrypted and you can delete them at any time from the Portal sign-ins page.
           </li>
           <li>
             <strong>Sensitive application data</strong> (optional): membership of protected categories (Italian Law 68/1999) and answers to the questions on gender, origin, disability or veteran status that some forms ask. These are special categories of data (Art. 9 GDPR): we store them <strong>only with your explicit consent</strong>, separate from the rest and revocable at any time from the Standard answers page (legal basis: Art. 9(2)(a) GDPR). Without consent we always answer "Prefer not to say"; if you withdraw it we delete them immediately.
@@ -432,7 +446,8 @@ function PrivacyEn({ info, version, date, minAge }) {
             page, your profile data, the CV and cover letter generated for the offer and your standard answers
             (sensitive data only with your consent) and decides how to fill in the fields. The form is{' '}
             <strong>never sent without your confirmation</strong>: first you see the summary of what we send, with
-            the source of each value.
+            the source of each value. The user name and password of the portals you save are <strong>never</strong>
+            sent to the AI: our system does the sign-in.
           </li>
         </BulletList>
       </Section>
@@ -455,7 +470,10 @@ function PrivacyEn({ info, version, date, minAge }) {
             (contact details, CV, cover letter, answers) goes to the company and to the system it uses for
             applications (e.g. Greenhouse, Lever, Workday), which process it as independent controllers under their
             own privacy policy. To find the form, our assistant looks for the job on the company's careers site and on its
-            application system, opening only public pages: it never registers, signs in or fills in anything.
+            application system, opening only public pages: it never registers, signs in or fills in anything. If you
+            have saved a sign-in for the portal, our system uses it to sign in to that site while filling in the form:
+            the portal receives the user name and password as when you sign in yourself. We never create accounts in
+            your name.
           </li>
           <li>
             <strong>Search for the application form</strong> (Executive plan): Apify (Google searches) receives only
@@ -503,6 +521,10 @@ function PrivacyEn({ info, version, date, minAge }) {
           <li>
             <strong>Account, profile, job offers, documents, drafts and chats:</strong> for as long as you keep your
             account. If you delete it, we erase them immediately, together with the files (PDFs and photos).
+          </li>
+          <li>
+            <strong>Portal sign-ins:</strong> until you delete them or delete your account; backup copies only
+            contain them in encrypted form.
           </li>
           <li>
             <strong>Application screenshots and filling plans:</strong> 90 days after submission; for applications
@@ -573,8 +595,9 @@ function PrivacyEn({ info, version, date, minAge }) {
       <Section title="11. Security">
         <p>
           We use appropriate technical and organisational measures: encrypted connection (HTTPS), passwords and tokens
-          stored in encrypted form, access to documents allowed only to their owner through temporary links, limits on
-          login attempts, server security updates, backups.
+          stored in encrypted form, portal sign-ins encrypted with a key kept outside the database, access to
+          documents allowed only to their owner through temporary links, limits on login attempts, server security
+          updates, backups.
         </p>
       </Section>
 

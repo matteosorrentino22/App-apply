@@ -7,6 +7,7 @@ from django.utils.translation import gettext as _
 
 from apps.jobs.models import Job
 
+from .credentials import saved_login
 from .models import MAX_CUSTOM_ANSWERS, ApplicationAnswers, JobApplication
 
 # Azioni di una candidatura (Sprint 90, SPEC-DELTA A31): calcolate, non
@@ -20,7 +21,10 @@ Reason = JobApplication.Reason
 LinkState = JobApplication.LinkState
 
 # Motivi per cui la candidatura resta a mano anche dopo "Annulla candidatura".
-MANUAL_SITE_REASONS = (Reason.LOGIN_REQUIRED, Reason.CAPTCHA, Reason.SITE_BLOCKED, Reason.USER_CHOICE, Reason.UNREACHABLE, Reason.POSTING_CLOSED)
+MANUAL_SITE_REASONS = (Reason.LOGIN_REQUIRED, Reason.CAPTCHA, Reason.SITE_BLOCKED, Reason.USER_CHOICE, Reason.UNREACHABLE, Reason.POSTING_CLOSED,
+                       Reason.LOGIN_REJECTED)
+# Sprint 95 (strada A): con un accesso salvato per il sito si può riprovare.
+LOGIN_REASONS = (Reason.LOGIN_REQUIRED, Reason.LOGIN_REJECTED)
 
 
 class ApplicationsNotAvailable(Exception):
@@ -457,6 +461,9 @@ def retry(application):
     if application.status == Status.MANUAL_REQUIRED and application.reason == Reason.NO_FORM_LINK:
         with transaction.atomic():
             return start_link_search(application)
+    if (application.status == Status.MANUAL_REQUIRED and application.reason in LOGIN_REASONS
+            and application.form_url and saved_login(application.user_id, application.form_url)):
+        return enqueue(application)
     raise ValueError(_("Questa candidatura non si può riprovare."))
 
 

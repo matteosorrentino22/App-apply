@@ -5,7 +5,8 @@ from rest_framework import serializers
 from apps.common.files import signed_application_screenshot_url
 from apps.jobs.serializers import JobSerializer
 
-from . import services
+from . import credentials, services
+from .credentials import saved_login
 from .models import MAX_CUSTOM_ANSWERS, MAX_LINKS, MAX_WORK_AUTHORIZATIONS, ApplicationAnswers, JobApplication
 
 
@@ -95,10 +96,18 @@ class JobApplicationSerializer(serializers.ModelSerializer):
             "link_kind", "careers_url",
             # Sprint 95: scadenza dell'attesa con la pagina del modulo aperta.
             "live_until",
+            # Sprint 95 (strada A): accesso salvato per il sito del modulo.
+            "saved_login",
         ]
 
     automatic = serializers.SerializerMethodField()
     live_until = serializers.SerializerMethodField()
+    saved_login = serializers.SerializerMethodField()
+
+    def get_saved_login(self, obj):
+        if obj.reason not in services.LOGIN_REASONS or not obj.form_url:
+            return False
+        return saved_login(obj.user_id, obj.form_url)
 
     def get_live_until(self, obj):
         if obj.status == JobApplication.Status.NEEDS_INPUT:
@@ -161,3 +170,33 @@ class AnswerQuestionsSerializer(serializers.Serializer):
 
 class FormLinkSerializer(serializers.Serializer):
     url = serializers.CharField(max_length=2000, trim_whitespace=True)
+
+
+class PortalCredentialSerializer(serializers.Serializer):
+    """Sprint 95 (strada A): accesso a un portale. La password non esce mai
+    dall'API; l'utente del portale si mostra solo al proprietario."""
+
+    id = serializers.IntegerField(read_only=True)
+    host = serializers.CharField(max_length=2000)
+    username = serializers.CharField(max_length=254, trim_whitespace=True)
+    password = serializers.CharField(max_length=200, write_only=True, trim_whitespace=False)
+    last_result = serializers.CharField(read_only=True)
+    last_used_at = serializers.DateTimeField(read_only=True)
+    updated_at = serializers.DateTimeField(read_only=True)
+
+    def validate_host(self, value):
+        host = credentials.normalize_host(value)
+        if not host:
+            raise serializers.ValidationError(_("Indica l'indirizzo del portale (es. azienda.portale.com)."))
+        return host
+
+    def validate_password(self, value):
+        if not value.strip():
+            raise serializers.ValidationError(_("Scrivi la password."))
+        return value
+
+    def to_representation(self, instance):
+        return {
+            "id": instance.pk, "host": instance.host, "username": credentials.decrypt(instance.username),
+            "last_result": instance.last_result, "last_used_at": instance.last_used_at, "updated_at": instance.updated_at,
+        }

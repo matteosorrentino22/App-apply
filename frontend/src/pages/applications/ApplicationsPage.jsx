@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ChevronRight, ListChecks, Lock, RefreshCw, Send, Trash2 } from 'lucide-react'
+import { ChevronRight, KeyRound, ListChecks, Lock, RefreshCw, Send, Trash2 } from 'lucide-react'
 import { useAuth } from '../../auth/AuthContext'
 import { useLanguage } from '../../i18n/LanguageContext'
 import { createApplication, deleteApplication, fetchApplications } from '../../api/applications'
@@ -275,6 +275,21 @@ function ExecutiveView() {
           <span className={data.answers_complete ? 'text-[13px] font-semibold text-success' : 'text-[13px] font-semibold text-destructive-text'}>
             {data.answers_complete ? t('applications.answersComplete') : t('applications.answersIncomplete')}
           </span>
+        </span>
+        <ChevronRight className="h-[18px] w-[18px] shrink-0 text-muted-foreground" aria-hidden="true" />
+      </Link>
+      {/* Sprint 95 (strada A): accessi ai portali che chiedono un account. */}
+      <Link
+        to="/applications/accounts"
+        className="-mt-2 flex items-center gap-3 rounded-card border border-border bg-card p-4 text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/30"
+        data-testid="applications-portals-row"
+      >
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-primary-soft text-primary">
+          <KeyRound className="h-[18px] w-[18px]" aria-hidden="true" />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="text-[15px] font-bold">{t('applications.portalTitle')}</span>
+          <span className="text-[13px] text-muted-foreground">{t('applications.portalRowHint')}</span>
         </span>
         <ChevronRight className="h-[18px] w-[18px] shrink-0 text-muted-foreground" aria-hidden="true" />
       </Link>

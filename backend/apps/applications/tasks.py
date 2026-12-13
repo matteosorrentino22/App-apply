@@ -18,6 +18,7 @@ from django.utils.translation import gettext_lazy
 
 from apps.jobs.models import Job, RunLog
 
+from .credentials import saved_login
 from .models import JobApplication
 
 logger = logging.getLogger(__name__)
@@ -68,6 +69,7 @@ SHORT_REASONS = {
     # Sprint 95.
     Reason.UNREACHABLE: gettext_lazy("il sito non risponde al nostro assistente"),
     Reason.POSTING_CLOSED: gettext_lazy("l'annuncio non è più disponibile"),
+    Reason.LOGIN_REJECTED: gettext_lazy("il portale non ha accettato l'accesso salvato"),
 }
 
 
@@ -492,7 +494,8 @@ def _submit(application):
     try:
         with FormSession(application.form_url) as session:
             session.open()
-            result, errors, screenshot = submit(session, package, application.fill_plan, application.submit_button)
+            result, errors, screenshot = submit(session, package, application.fill_plan, application.submit_button,
+                                               user_id=application.user_id)
     except Exception as exc:
         logger.exception("Candidatura %s: errore nell'invio", application.pk)
         error = f"{type(exc).__name__}: {str(exc)[:300]}"
@@ -654,6 +657,13 @@ def _search_link(application):
     elif result.outcome in ("form", "posting"):
         # "posting" (Sprint 93): annuncio trovato ma modulo non visto; la
         # compilazione parte dall'annuncio, senza il bollino Automatica.
+        _apply_link_result(application, result, Status.TO_COMPLETE, "")
+        from .services import maybe_start
+
+        maybe_start(application)
+    elif result.outcome == "account" and saved_login(application.user_id, result.url):
+        # Sprint 95 (strada A): il portale chiede un account e l'utente ha
+        # salvato l'accesso per quel sito: la compilazione parte.
         _apply_link_result(application, result, Status.TO_COMPLETE, "")
         from .services import maybe_start
 

@@ -148,6 +148,9 @@ class JobApplication(models.Model):
         # Sprint 95: codice di verifica, risposte o conferma non arrivati in
         # tempo con la pagina del modulo aperta.
         SESSION_EXPIRED = "session_expired", "Tempo scaduto con la pagina aperta"
+        # Sprint 95 (Parte 4, strada A): il portale non ha accettato l'accesso
+        # salvato dall'utente (un solo tentativo per compilazione).
+        LOGIN_REJECTED = "login_rejected", "Accesso salvato non accettato"
         LIMIT = "limit", "Rete di sicurezza superata"
         ERROR = "error", "Errore tecnico"
 
@@ -220,6 +223,35 @@ class JobApplication(models.Model):
 
     def __str__(self):
         return f"Candidatura {self.get_status_display()} — {self.job}"
+
+
+class PortalCredential(models.Model):
+    """Sprint 95 (Parte 4, strada A): accesso a un portale salvato
+    dall'utente (per sito). Utente e password sono cifrati con Fernet
+    (`credentials.py`, chiave solo nel .env) e non vanno mai nei log, in
+    RunLog, in Langfuse o al modello AI: l'accesso lo scrive il sistema."""
+
+    class Result(models.TextChoices):
+        NONE = "", "Mai usato"
+        OK = "ok", "Accesso riuscito"
+        REJECTED = "rejected", "Accesso non accettato"
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="portal_credentials")
+    # Sito del portale (vale anche per i suoi sottodomini).
+    host = models.CharField(max_length=253)
+    username = models.TextField()
+    password = models.TextField()
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    last_result = models.CharField(max_length=10, choices=Result.choices, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["host"]
+        constraints = [models.UniqueConstraint(fields=["user", "host"], name="portal_credential_user_host")]
+
+    def __str__(self):
+        return self.host
 
 
 def company_key(name):
