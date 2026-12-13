@@ -93,9 +93,19 @@ class JobApplicationSerializer(serializers.ModelSerializer):
             # Sprint 93: tipo del link (modulo o annuncio) e sito carriere
             # noto in "Serve il link".
             "link_kind", "careers_url",
+            # Sprint 95: scadenza dell'attesa con la pagina del modulo aperta.
+            "live_until",
         ]
 
     automatic = serializers.SerializerMethodField()
+    live_until = serializers.SerializerMethodField()
+
+    def get_live_until(self, obj):
+        if obj.status == JobApplication.Status.NEEDS_INPUT:
+            return next((q["expires_at"] for q in obj.pending_questions or [] if q.get("expires_at")), None)
+        if obj.status == JobApplication.Status.READY:
+            return (obj.submit_button or {}).get("live_until")
+        return None
 
     def get_ats(self, obj):
         from .browser import ats_name

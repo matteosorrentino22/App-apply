@@ -1,5 +1,7 @@
 import socket
 import threading
+import time
+from datetime import timedelta
 from functools import partial
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -7,7 +9,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-from django.test import TestCase, override_settings
+from django.core.cache import cache
+from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
 from . import browser, tasks
@@ -154,7 +157,7 @@ class FakeFormsTests(TestCase):
                 [(f["label"], f["options"], f["required"]) for f in radios],
                 [
                     ("Do you currently hold the right to work in Switzerland?*", ["Yes", "No"], True),
-                    ("How many years of professional experience do you have in freight forwarding?*",
+                    ("How many years of professional experience do you have in freight forwarding?",
                      ["0-2 years", "3-5 years", "More than 5 years"], True),
                 ],
             )
@@ -299,3 +302,259 @@ class AgentRulesTests(TestCase):
             ("text:street", "Main Street 2"), ("text:motivation", "Riformulato dal CV"), ("select:years", "5"),
             ("button:Next", None), ("text:salary", "[RAL]"),
         ])
+
+
+# --- R2: codice di verifica con la pagina aperta ---------------------------------
+
+LOCMEM = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "sprint95"}}
+
+
+class FakeOtpClaude:
+    """AI simulata per `sprint95_otp.html`: email, "Send code" una volta,
+    codice chiesto all'utente, Verify, poi il modulo. Non vede mai il codice."""
+
+    def __init__(self):
+        self.calls = 0
+        self.stage = 0
+        self.seen = []
+        self.messages = SimpleNamespace(create=self.create)
+
+    def _decide(self, messages):
+        from .test_sprint91 import BUTTON_RE, FIELD_RE, FakeClaude
+
+        page = FakeClaude._page(messages)
+        fields = {label: field_id for field_id, _kind, _star, label, _opts, _value in FIELD_RE.findall(page)}
+        buttons = {label: button_id for button_id, _kind, label, _submit in BUTTON_RE.findall(page)}
+        steps = [
+            ("Email address *", None, lambda: ("fill_field", {"field_id": fields["Email address *"], "value": "maria@example.com",
+                                                              "source": "profile"})),
+            (None, "Send code", lambda: ("click", {"element_id": buttons["Send code"]})),
+            ("Verification code *", None, lambda: ("ask_user", {"questions": [
+                {"field_id": fields["Verification code *"], "kind": "code", "question": "Codice di verifica mandato via email"}]})),
+            (None, "Verify", lambda: ("click", {"element_id": buttons["Verify"]})),
+            ("Full name *", None, lambda: ("fill_field", {"field_id": fields["Full name *"], "value": "Maria Rossi", "source": "profile"})),
+            ("Resume *", None, lambda: ("upload_file", {"field_id": fields["Resume *"], "document": "cv"})),
+            (None, "Submit application", lambda: ("ready_to_submit", {"submit_button_id": buttons["Submit application"]})),
+        ]
+        field, button, call = steps[min(self.stage, len(steps) - 1)]
+        if (field and field not in fields) or (button and button not in buttons):
+            return [("read_page", {})]
+        self.stage += 1
+        return [call()]
+
+    def create(self, **kwargs):
+        from .test_sprint91 import _Block
+
+        self.calls += 1
+        self.seen.append(repr(kwargs["messages"]))
+        if self.calls > 30:
+            from .test_sprint91 import FakeClaude
+
+            raise AssertionError(f"l'agente gira a vuoto: {FakeClaude._page(kwargs['messages'])[-1500:]}")
+        blocks = [_Block(type="tool_use", id=f"t{self.calls}-{i}", name=name, input=args)
+                  for i, (name, args) in enumerate(self._decide(kwargs["messages"]))]
+        usage = SimpleNamespace(input_tokens=100, output_tokens=10, cache_read_input_tokens=0, cache_creation_input_tokens=0)
+        return SimpleNamespace(content=blocks, stop_reason="tool_use", usage=usage)
+
+
+@override_settings(APPLY_ALLOW_PRIVATE_HOSTS={"127.0.0.1"}, CACHES=LOCMEM)
+class LiveCodeTests(TransactionTestCase):
+    """Il worker tiene aperta la pagina del modulo finto mentre l'utente
+    (un thread del test, come la PWA) scrive il codice e conferma l'invio."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), partial(_QuietHandler, directory=FORMS))
+        cls.base = f"http://127.0.0.1:{cls.server.server_address[1]}"
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        super().tearDownClass()
+
+    def setUp(self):
+        from apps.profiles.models import Profile
+
+        self.user = _user("otp95@example.com")
+        Profile.objects.create(user=self.user, email="maria@example.com")
+        self.application = _ready_application(self.user, form_url=f"{self.base}/sprint95_otp.html")
+        JobApplication.objects.filter(pk=self.application.pk).update(
+            status=Status.QUEUED, run_date=timezone.localdate(), queued_at=timezone.now())
+        _QuietHandler.requested.clear()
+
+    def _user_side(self, code="246810", confirm=True):
+        """Come la PWA: risponde alla domanda del codice e preme Invia."""
+        from django.db import close_old_connections
+
+        from . import services
+
+        def act():
+            try:
+                deadline = time.monotonic() + 60
+                answered = False
+                while time.monotonic() < deadline:
+                    application = JobApplication.objects.get(pk=self.application.pk)
+                    if not answered and application.status == Status.NEEDS_INPUT and application.pending_questions:
+                        self.question = application.pending_questions[0]
+                        services.answer_questions(application, [{"id": "q1", "answer": code}])
+                        answered = True
+                    elif answered and confirm and application.status == Status.READY:
+                        self.live_until = application.submit_button.get("live_until")
+                        services.confirm_send(application)
+                        return
+                    elif application.status not in (Status.QUEUED, Status.RUNNING, Status.NEEDS_INPUT, Status.READY):
+                        return
+                    time.sleep(0.1)
+            finally:
+                close_old_connections()
+
+        thread = threading.Thread(target=act)
+        thread.start()
+        return thread
+
+    def _run(self, client):
+        with patch("apps.common.ai.bedrock_client", return_value=client), patch.object(tasks, "free_memory_mb", return_value=4000), \
+                patch.object(tasks, "LIVE_POLL_MS", 100), patch("apps.applications.tasks.run_application.delay") as delay:
+            result = tasks.run_application.run(self.application.pk)
+        self.application.refresh_from_db()
+        return result, delay
+
+    def test_code_is_asked_once_typed_by_the_system_and_the_form_is_sent_in_the_same_session(self):
+        client = FakeOtpClaude()
+        user = self._user_side()
+        result, delay = self._run(client)
+        user.join()
+        self.assertEqual(result, "submitted")
+        self.assertEqual(self.application.status, Status.SUBMITTED)
+        self.assertEqual(self.question["kind"], "code")
+        self.assertTrue(self.question["expires_at"])
+        self.assertTrue(self.live_until)
+        # Un solo codice mandato e un solo invio; nessun nuovo task dopo la conferma.
+        self.assertEqual(sum(path.startswith("/sprint95_code_sent") for path in _QuietHandler.requested), 1)
+        self.assertEqual([path for path in _QuietHandler.requested if path.startswith("/sprint95_submitted")],
+                         ["/sprint95_submitted?name=Maria%20Rossi"])
+        delay.assert_not_called()
+        # Il codice non arriva mai al modello, nel piano, nelle risposte o nella cache.
+        self.assertFalse(any("246810" in text for text in client.seen))
+        self.assertNotIn("246810", repr(self.application.fill_plan))
+        self.assertNotIn("246810", repr(self.application.user_answers))
+        self.assertNotIn("246810", repr(self.application.summary))
+        self.assertIsNone(cache.get(tasks.code_cache_key(self.application.pk)))
+        self.assertTrue(any(e["op"] == "code" for e in self.application.fill_plan))
+        self.assertTrue(any(e.get("sends_code") for e in self.application.fill_plan))
+
+    def test_no_code_in_time_closes_the_page_and_never_resends(self):
+        with patch.object(tasks, "LIVE_WAIT_SECONDS", 1):
+            result, delay = self._run(FakeOtpClaude())
+        self.assertEqual(result, "expired")
+        self.assertEqual((self.application.status, self.application.reason), (Status.FAILED, Reason.SESSION_EXPIRED))
+        self.assertEqual(self.application.fill_plan, [])
+        self.assertEqual(self.application.pending_questions, [])
+        self.assertEqual(sum(path.startswith("/sprint95_code_sent") for path in _QuietHandler.requested), 1)
+        self.assertFalse(any(path.startswith("/sprint95_submitted") for path in _QuietHandler.requested))
+
+    def test_no_confirmation_in_time_is_not_sent(self):
+        user = self._user_side(confirm=False)
+        with patch.object(tasks, "LIVE_WAIT_SECONDS", 3):
+            result, _delay = self._run(FakeOtpClaude())
+        user.join()
+        self.assertEqual(result, "session_expired")
+        self.assertEqual((self.application.status, self.application.reason), (Status.FAILED, Reason.SESSION_EXPIRED))
+        self.assertEqual((self.application.fill_plan, self.application.submit_button), ([], {}))
+        self.assertFalse(any(path.startswith("/sprint95_submitted") for path in _QuietHandler.requested))
+
+    def test_without_a_live_session_a_code_is_handed_off(self):
+        with FormSession(f"{self.base}/sprint95_otp.html") as session:
+            session.open()
+            agent = Agent(session, _package())
+            snapshot = agent.refresh()
+            email = next(f for f in snapshot["fields"] if f["label"].startswith("Email"))
+            agent._execute("fill_field", {"field_id": email["id"], "value": "maria@example.com", "source": "profile"})
+            send = next(b for b in agent.refresh()["buttons"] if b["label"] == "Send code")
+            agent._execute("click", {"element_id": send["id"]})
+            code = next(f for f in agent.refresh()["fields"] if f["label"].startswith("Verification code"))
+            _text, outcome, _error = agent._execute("ask_user", {"questions": [{"field_id": code["id"], "kind": "code", "question": "Codice"}]})
+        self.assertEqual((outcome.kind, outcome.reason), ("handoff", "unsupported"))
+
+
+@override_settings(CACHES=LOCMEM)
+class LiveServiceTests(TestCase):
+    def setUp(self):
+        self.user = _user("live95@example.com")
+        self.application = _ready_application(self.user)
+
+    def _waiting(self, kind="code", seconds=600):
+        expires = (timezone.now() + timedelta(seconds=seconds)).isoformat()
+        JobApplication.objects.filter(pk=self.application.pk).update(status=Status.NEEDS_INPUT, pending_questions=[
+            {"id": "q1", "label": "Codice", "kind": kind, "options": [], "field_label": "Code", "expires_at": expires}])
+        self.application.refresh_from_db()
+
+    def test_code_goes_only_to_the_cache_and_the_worker_resumes_without_a_new_task(self):
+        from . import services
+
+        self._waiting()
+        with patch("apps.applications.tasks.run_application.delay") as delay:
+            services.answer_questions(self.application, [{"id": "q1", "answer": " 246810 "}])
+        self.application.refresh_from_db()
+        self.assertEqual((self.application.status, self.application.pending_questions), (Status.RUNNING, []))
+        self.assertEqual(self.application.user_answers, [])
+        self.assertEqual(cache.get(tasks.code_cache_key(self.application.pk)), "246810")
+        delay.assert_not_called()
+
+    def test_live_answers_are_kept_and_expired_questions_are_refused(self):
+        from . import services
+
+        self._waiting(kind="text")
+        services.answer_questions(self.application, [{"id": "q1", "answer": "Sì"}])
+        self.application.refresh_from_db()
+        self.assertEqual(self.application.status, Status.RUNNING)
+        self.assertEqual(self.application.user_answers[-1]["answer"], "Sì")
+        self._waiting(seconds=-1)
+        with self.assertRaises(ValueError):
+            services.answer_questions(self.application, [{"id": "q1", "answer": "246810"}])
+        self.assertIsNone(cache.get(tasks.code_cache_key(self.application.pk)))
+
+    def test_live_confirmation_has_a_deadline_and_no_new_task(self):
+        from . import services
+        from .serializers import JobApplicationSerializer
+
+        until = (timezone.now() + timedelta(minutes=5)).isoformat()
+        JobApplication.objects.filter(pk=self.application.pk).update(
+            status=Status.READY, submit_button={"key": "button:Submit", "label": "Submit", "live_until": until})
+        self.application.refresh_from_db()
+        self.assertEqual(JobApplicationSerializer(self.application).data["live_until"], until)
+        with patch("apps.applications.tasks.run_application.delay") as delay, self.captureOnCommitCallbacks(execute=True):
+            services.confirm_send(self.application)
+        delay.assert_not_called()
+        self.application.refresh_from_db()
+        self.assertEqual(self.application.status, Status.SUBMITTING)
+        self.assertIsNotNone(self.application.dispatched_at)
+        past = (timezone.now() - timedelta(seconds=1)).isoformat()
+        JobApplication.objects.filter(pk=self.application.pk).update(
+            status=Status.READY, submit_button={"key": "button:Submit", "label": "Submit", "live_until": past})
+        self.application.refresh_from_db()
+        with self.assertRaises(ValueError):
+            services.confirm_send(self.application)
+
+
+class PackagePrecedenceTests(TestCase):
+    def test_standard_answer_wins_over_an_old_answer_for_the_same_question(self):
+        from .models import ApplicationAnswers
+        from .package import build_package
+
+        user = _user("pkg95@example.com")
+        application = _ready_application(user)
+        ApplicationAnswers.objects.filter(user=user).update(custom_answers=[{"question": "Postcode", "answer": "1000"}])
+        application.user_answers = [
+            {"question": "Postcode", "field": "Postcode *", "answer": "9999"},
+            {"question": "Notice period", "field": "", "answer": "1 month"},
+            {"question": "Notice period", "field": "", "answer": "3 months"},
+        ]
+        application.save()
+        text = build_package(application).text
+        self.assertIn("1000", text)
+        self.assertNotIn("9999", text)
+        self.assertIn("3 months", text)
+        self.assertNotIn("Risposta: 1 month", text)

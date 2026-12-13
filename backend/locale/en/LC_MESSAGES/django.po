@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: App-apply\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-13 21:17+0100\n"
+"POT-Creation-Date: 2026-12-13 22:08+0100\n"
 "PO-Revision-Date: 2026-11-14 17:00+0100\n"
 "Last-Translator: App-apply\n"
 "Language-Team: English\n"
@@ -334,8 +334,20 @@ msgid "Il modulo chiede una cover letter: generala prima di riprendere."
 msgstr "The form asks for a cover letter: generate it before resuming."
 
 #: apps/applications/services.py
+msgid "Il tempo per rispondere è scaduto: la pagina del modulo è stata chiusa."
+msgstr "Time to answer has run out: the form page has been closed."
+
+#: apps/applications/services.py
+msgid "Scrivi il codice di verifica."
+msgstr "Enter the verification code."
+
+#: apps/applications/services.py
 msgid "La candidatura non è pronta da inviare."
 msgstr "The application is not ready to be sent."
+
+#: apps/applications/services.py
+msgid "Il tempo per confermare è scaduto: la pagina del modulo è stata chiusa."
+msgstr "Time to confirm has run out: the form page has been closed."
 
 #: apps/applications/services.py
 msgid "La candidatura non si può annullare adesso."
@@ -365,8 +377,23 @@ msgstr ""
 "%(count)s answers needed for your application to %(company)s · %(title)s."
 
 #: apps/applications/tasks.py
+msgid "Serve il codice di verifica"
+msgstr "Verification code needed"
+
+#: apps/applications/tasks.py
+#, python-format
+msgid ""
+"Inserisci entro 10 minuti il codice che %(company)s ti ha appena mandato."
+msgstr "Within 10 minutes, enter the code %(company)s has just sent you."
+
+#: apps/applications/tasks.py
 msgid "Candidatura pronta"
 msgstr "Application ready"
+
+#: apps/applications/tasks.py
+#, python-format
+msgid "Candidatura pronta da inviare a %(company)s: conferma entro 10 minuti."
+msgstr "Application to %(company)s ready to send: confirm within 10 minutes."
 
 #: apps/applications/tasks.py
 #, python-format

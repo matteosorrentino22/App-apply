@@ -145,6 +145,9 @@ class JobApplication(models.Model):
         # conferma non è arrivata: la candidatura si può riprovare.
         NOT_RECEIVED = "not_received", "Email di conferma non arrivata"
         SERVER_BUSY = "server_busy", "Server occupato per 24 ore"
+        # Sprint 95: codice di verifica, risposte o conferma non arrivati in
+        # tempo con la pagina del modulo aperta.
+        SESSION_EXPIRED = "session_expired", "Tempo scaduto con la pagina aperta"
         LIMIT = "limit", "Rete di sicurezza superata"
         ERROR = "error", "Errore tecnico"
 

@@ -351,8 +351,11 @@ export default function ApplicationPage() {
   const generating = Boolean(application?.actions.find((action) => action.key === 'cv')?.generating)
   // Sprint 91: anche mentre l'agente lavora (in coda, in compilazione, invio).
   // Sprint 92: anche mentre si cerca (o si controlla) il link al modulo.
+  // Sprint 95: anche mentre il server tiene aperta la pagina del modulo
+  // (codice di verifica, conferma entro 10 minuti).
   const polling =
-    generating || Boolean(application && ((agentWorking(application) && !application.starts_later) || linkSearching(application)))
+    generating ||
+    Boolean(application && ((agentWorking(application) && !application.starts_later) || linkSearching(application) || application.live_until))
   useEffect(() => {
     if (!polling) return undefined
     const timer = setInterval(load, POLL_MS)
@@ -533,7 +536,7 @@ export default function ApplicationPage() {
               <div className="flex flex-col gap-3">
                 <p>
                   <strong>{t('applications.failedLead')}</strong>{' '}
-                  {t(`applications.failedReason_${['server_busy', 'not_received'].includes(application.manual_reason) ? application.manual_reason : 'error'}`)}
+                  {t(`applications.failedReason_${['server_busy', 'not_received', 'session_expired'].includes(application.manual_reason) ? application.manual_reason : 'error'}`)}
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <Button disabled={busy} onClick={() => run(retryApplication(jobId))}>

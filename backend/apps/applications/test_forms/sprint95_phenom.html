@@ -5,8 +5,10 @@
   <!-- Modulo finto per i test dello Sprint 95, con la struttura delle domande
        a scelta di Phenom: tutte le domande in un fieldset con una legenda
        tecnica, il testo della domanda accanto al gruppo dei radio, i radio
-       senza <label> e con valori tecnici. L'email si convalida solo quando
-       si esce dal campo. -->
+       senza <label> e con valori tecnici; nella seconda domanda l'aria-label
+       del gruppo è senza asterisco e l'obbligatorietà è solo in uno
+       <span class="required">. L'email si convalida solo quando si esce dal
+       campo. -->
   <h1>Product Lead</h1>
   <form id="form" novalidate>
     <label>Email address* <input type="email" id="email" name="email"></label>
@@ -20,9 +22,9 @@
           <div class="radio"><input type="radio" name="jsqData.4" value="No" aria-labelledby="jsqData.jsqData.4_par No"><span>No</span></div>
         </div>
       </div>
-      <div class="form-group field field-string">
-        <label class="control-label" for="jsqData.jsqData.5_par">How many years of professional experience do you have in freight forwarding?*</label>
-        <div id="jsqData.jsqData.5_par" class="field-radio-group">
+      <div class="form-group field field-string" role="radiogroup" aria-labelledby="jsqData.jsqData.5_par-radio">
+        <label class="control-label" for="jsqData.jsqData.5_par">How many years of professional experience do you have in freight forwarding?<span class="required" aria-hidden="true">*</span></label>
+        <div id="jsqData.jsqData.5_par" class="field-radio-group" role="radiogroup" aria-label="How many years of professional experience do you have in freight forwarding?">
           <div class="radio"><input type="radio" name="jsqData.5" value="opt_1"><span>0-2 years</span></div>
           <div class="radio"><input type="radio" name="jsqData.5" value="opt_2"><span>3-5 years</span></div>
           <div class="radio"><input type="radio" name="jsqData.5" value="opt_3"><span>More than 5 years</span></div>

@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from celery import shared_task
 from django.conf import settings
+from django.core.cache import cache
 from django.core.files.base import ContentFile
 from django.db import close_old_connections, transaction
 from django.utils import timezone, translation
@@ -32,9 +33,22 @@ LOST_DISPATCH_AFTER = timedelta(minutes=90)
 # inviate; il riepilogo resta con la candidatura.
 KEEP_SENT_DAYS = 90
 KEEP_UNSENT_DAYS = 30
+# Sprint 95: con un codice di verifica la pagina del modulo resta aperta
+# nel worker al massimo per questo tempo per ogni attesa (codice, risposte,
+# conferma dell'invio), controllando la risposta dell'utente ogni 3 secondi.
+LIVE_WAIT_SECONDS = 600
+LIVE_POLL_MS = 3000
+
+
+def code_cache_key(application_id):
+    # Il codice resta solo nella cache (Redis), mai nel database o nei log.
+    return f"apply-code:{application_id}"
 
 NOTIFICATIONS = {
     "needs_input": (gettext_lazy("Servono risposte"), gettext_lazy("Servono %(count)s risposte per la candidatura a %(company)s · %(title)s.")),
+    # Sprint 95: codice di verifica con la pagina del modulo aperta.
+    "needs_code": (gettext_lazy("Serve il codice di verifica"), gettext_lazy("Inserisci entro 10 minuti il codice che %(company)s ti ha appena mandato.")),
+    "ready_live": (gettext_lazy("Candidatura pronta"), gettext_lazy("Candidatura pronta da inviare a %(company)s: conferma entro 10 minuti.")),
     "ready": (gettext_lazy("Candidatura pronta"), gettext_lazy("Candidatura pronta da inviare a %(company)s: controlla e conferma.")),
     "submitted": (gettext_lazy("Candidatura inviata"), gettext_lazy("Candidatura inviata a %(company)s.")),
     "manual": (gettext_lazy("Candidatura da fare a mano"), gettext_lazy("La candidatura a %(company)s va completata a mano: trovi tutto pronto nell'app.")),
@@ -109,6 +123,144 @@ def _in_thread(function, *args):
     thread.join()
     if error:
         logger.warning("Candidatura: aggiornamento non riuscito (%s)", type(error[0]).__name__)
+
+
+def _db(function, *args):
+    """Come `_in_thread`, ma restituisce il risultato (Sprint 95)."""
+    result, error = [], []
+
+    def target():
+        try:
+            result.append(function(*args))
+        except Exception as exc:  # pragma: no cover - solo log
+            error.append(exc)
+        finally:
+            close_old_connections()
+
+    thread = threading.Thread(target=target)
+    thread.start()
+    thread.join()
+    if error:
+        raise error[0]
+    return result[0]
+
+
+class LiveWait:
+    """Sprint 95: attese dell'utente con la pagina del modulo aperta (dopo un
+    codice di verifica). La candidatura mostra la domanda (o la conferma)
+    come sempre; la risposta la legge il worker, che riprende nella stessa
+    sessione. Il codice passa solo dalla cache, mai dal modello AI."""
+
+    def __init__(self, application_id, session):
+        self.application_id = application_id
+        self.session = session
+
+    def _poll(self, check, deadline):
+        while timezone.now() < deadline:
+            self.session.page.wait_for_timeout(LIVE_POLL_MS)
+            found = _db(check)
+            if found is not None:
+                return found
+        return _db(check)
+
+    def __call__(self, kind, questions):
+        deadline = timezone.now() + timedelta(seconds=LIVE_WAIT_SECONDS)
+        questions = [{**q, "expires_at": deadline.isoformat()} for q in questions]
+        seen = _db(_open_live_questions, self.application_id, questions, kind)
+        if seen is None:
+            return None
+        found = self._poll(lambda: _take_live_answer(self.application_id, kind, seen), deadline)
+        if found is None:
+            _db(_close_live_wait, self.application_id)
+        return found or None
+
+    def confirm(self, submit_button, fields):
+        """Pronta da inviare con la pagina aperta: True se l'utente conferma
+        in tempo (la candidatura è già "Invio in corso", lock preso)."""
+        deadline = timezone.now() + timedelta(seconds=LIVE_WAIT_SECONDS)
+        if not _db(_open_live_ready, self.application_id, {**submit_button, "live_until": deadline.isoformat()}, fields):
+            return False
+        found = self._poll(lambda: _take_live_send(self.application_id), deadline)
+        if found is None:
+            found = _db(_take_live_send, self.application_id, True)
+        return bool(found)
+
+
+def _open_live_questions(application_id, questions, kind):
+    application = JobApplication.objects.filter(pk=application_id, status=Status.RUNNING).select_related("job", "user").first()
+    if application is None:
+        return None
+    cache.delete(code_cache_key(application_id))
+    application.status = Status.NEEDS_INPUT
+    application.pending_questions = questions
+    application.save(update_fields=["status", "pending_questions", "updated_at"])
+    notify(application, "needs_code" if kind == "code" else "needs_input")
+    return len(application.user_answers or [])
+
+
+def _take_live_answer(application_id, kind, seen):
+    """Il codice (dalla cache) o le risposte nuove; False se la candidatura
+    è stata fermata; None se l'utente non ha ancora risposto."""
+    application = JobApplication.objects.filter(pk=application_id).first()
+    if application is None or application.status not in (Status.NEEDS_INPUT, Status.RUNNING):
+        return False
+    if application.status != Status.RUNNING:
+        return None
+    if kind == "code":
+        code = cache.get(code_cache_key(application_id))
+        cache.delete(code_cache_key(application_id))
+        return code or False
+    return list(application.user_answers or [])[seen:] or False
+
+
+def _close_live_wait(application_id):
+    # Tempo scaduto: la domanda sparisce; l'esito lo scrive la fine del task.
+    JobApplication.objects.filter(pk=application_id, status=Status.NEEDS_INPUT).update(
+        status=Status.RUNNING, pending_questions=[], updated_at=timezone.now())
+    cache.delete(code_cache_key(application_id))
+
+
+def _open_live_ready(application_id, submit_button, fields):
+    application = JobApplication.objects.filter(pk=application_id, status=Status.RUNNING).select_related("job", "user").first()
+    if application is None:
+        return False
+    screenshot = fields.pop("screenshot", b"")
+    for name, value in fields.items():
+        setattr(application, name, value)
+    application.status = Status.READY
+    application.submit_button = submit_button
+    application.link_kind = JobApplication.LinkKind.FORM
+    _save_screenshot(application, "form_screenshot", screenshot)
+    application.save()
+    notify(application, "ready_live")
+    return True
+
+
+def _take_live_send(application_id, final=False):
+    """L'utente ha premuto "Invia candidatura" (stato Invio in corso): il
+    worker prende l'invio come `_start` (lock, `started_at`), così nessun
+    altro task lo ripete. Allo scadere (`final`) una candidatura ancora
+    pronta va in Non riuscita (tempo scaduto)."""
+    with transaction.atomic():
+        locked = JobApplication.objects.select_for_update().filter(pk=application_id).first()
+        if locked is None:
+            return False
+        if locked.status == Status.SUBMITTING:
+            if locked.started_at and locked.queued_at and locked.started_at >= locked.queued_at:
+                return False
+            locked.started_at = timezone.now()
+            locked.runs += 1
+            locked.save(update_fields=["started_at", "runs", "updated_at"])
+            return True
+        if locked.status == Status.READY and not final:
+            return None
+        if locked.status == Status.READY:
+            locked.status = Status.FAILED
+            locked.reason = Reason.SESSION_EXPIRED
+            locked.fill_plan, locked.submit_button = [], {}
+            locked.finished_at = timezone.now()
+            locked.save()
+        return False
 
 
 def _set_progress(application_id, page):
@@ -202,7 +354,7 @@ def _finish(application, status, reason="", error="", **fields):
 
 
 def _fill(application):
-    from .agent import Agent, RunState, fresh_plan
+    from .agent import Agent, RunState, click_submit, fresh_plan
     from .browser import FormBlocked, FormSession
     from .package import build_package
 
@@ -217,12 +369,15 @@ def _fill(application):
     outcome, error, screenshot = None, "", b""
     unreachable = False
     session = None
+    live_result = None
     try:
         with FormSession(application.form_url) as session:
             session.open()
+            waiter = LiveWait(application.pk, session)
             agent = Agent(
                 session, package, state=state, user_id=application.user_id,
                 on_progress=lambda page: _in_thread(_set_progress, application.pk, page),
+                wait_for_user=waiter,
             )
             intro = ""
             if previous_plan:
@@ -236,6 +391,16 @@ def _fill(application):
             summary = agent.summary()
             if outcome.kind in ("ready", "needs_input"):
                 screenshot = session.screenshot()
+            if outcome.kind == "ready" and state.live:
+                # Sprint 95: pagina aperta con un codice di verifica: la
+                # conferma si aspetta qui e il clic d'invio è in questa
+                # sessione (una nuova chiederebbe un altro codice).
+                fields = {"fill_plan": state.plan, "summary": summary, "steps": application.steps + state.steps,
+                          "ai_cost": application.ai_cost + state.cost, "progress_page": state.page, "screenshot": screenshot}
+                if waiter.confirm(outcome.submit_button, fields):
+                    live_result = click_submit(session, agent, outcome.submit_button)
+                else:
+                    live_result = "expired"
     except FormBlocked as exc:
         error = f"pagina non raggiungibile: {exc.detail or exc}"
         unreachable = exc.unreachable
@@ -246,6 +411,19 @@ def _fill(application):
     application = JobApplication.objects.filter(pk=application.pk).select_related("job", "user").first()
     if application is None:
         return "removed"
+    if live_result == "expired":
+        # Tempo scaduto per la conferma (Non riuscita, piano azzerato) o
+        # candidatura fermata dall'utente nel frattempo.
+        if application.status == Status.FAILED and application.reason == Reason.SESSION_EXPIRED:
+            notify(application, "failed")
+            _log(application, False, "agente: conferma non arrivata entro il tempo, pagina chiusa" + _tls_notes(session))
+            return "session_expired"
+        return "superseded"
+    if live_result is not None:
+        result, errors, shot = live_result
+        if result == "mismatch":
+            result, error = "error", "il pulsante d'invio non c'è più nella pagina"
+        return _submit_outcome(application, result, errors, shot, error, session)
     common = {"fill_plan": state.plan, "steps": application.steps + state.steps,
               "ai_cost": application.ai_cost + state.cost, "progress_page": state.page}
     if outcome is not None and outcome.kind in ("ready", "needs_input"):
@@ -283,6 +461,11 @@ def _fill(application):
     elif outcome.kind == "limit":
         _finish(application, Status.MANUAL_REQUIRED, reason=Reason.LIMIT, **common)
         notify(application, "manual")
+    elif outcome.kind == "expired":
+        # Sprint 95: codice o risposte non arrivati entro il tempo con la
+        # pagina aperta: si riparte da capo (nuovo codice) solo con Riprova.
+        _finish(application, Status.FAILED, reason=Reason.SESSION_EXPIRED, **{**common, "fill_plan": []})
+        notify(application, "failed")
     else:
         _finish(application, Status.FAILED, reason=Reason.ERROR, error=outcome.note, **common)
         notify(application, "failed")
@@ -291,8 +474,6 @@ def _fill(application):
 
 
 def _submit(application):
-    from apps.jobs.application import ApplicationMarkRejected, mark_application_done
-
     from .agent import submit
     from .browser import FormSession
     from .package import build_package
@@ -317,6 +498,12 @@ def _submit(application):
         error = f"{type(exc).__name__}: {str(exc)[:300]}"
 
     application = JobApplication.objects.filter(pk=application.pk).select_related("job", "user").first()
+    return _submit_outcome(application, result, errors, screenshot, error, session)
+
+
+def _submit_outcome(application, result, errors, screenshot, error, session):
+    from apps.jobs.application import ApplicationMarkRejected, mark_application_done
+
     if application is None:
         return "removed"
     if application.status != Status.SUBMITTING:

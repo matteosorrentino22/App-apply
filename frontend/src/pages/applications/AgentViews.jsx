@@ -109,16 +109,38 @@ function QuestionInput({ question, value, onChange }) {
   if (question.kind === 'number') {
     return <Input inputMode="decimal" value={value} maxLength={40} onChange={(event) => onChange(event.target.value)} />
   }
+  if (question.kind === 'code') {
+    // Sprint 95: codice di verifica che il sito ha mandato per email o SMS.
+    // Non va al modello AI e non si salva tra le risposte standard.
+    return (
+      <Input
+        autoComplete="one-time-code"
+        value={value}
+        maxLength={20}
+        onChange={(event) => onChange(event.target.value)}
+        data-testid="application-question-code"
+      />
+    )
+  }
   return <Textarea value={value} maxLength={1000} rows={3} onChange={(event) => onChange(event.target.value)} />
 }
 
+// Sprint 95: ora entro cui rispondere quando il sito tiene aperta la pagina
+// del modulo (codice di verifica, sessione aperta).
+function liveTime(application, lang) {
+  if (!application.live_until) return ''
+  return new Date(application.live_until).toLocaleTimeString(lang === 'en' ? 'en-GB' : 'it-IT', { hour: '2-digit', minute: '2-digit' })
+}
+
 export function QuestionsView({ application, busy, onSubmit }) {
-  const { t } = useLanguage()
+  const { t, lang } = useLanguage()
   const navigate = useNavigate()
   const questions = application.pending_questions || []
   const [values, setValues] = useState({})
   const [save, setSave] = useState(true)
   const answerable = questions.filter((question) => question.kind !== 'cover_letter')
+  const savable = answerable.filter((question) => question.kind !== 'code')
+  const until = liveTime(application, lang)
   const needsCover = questions.some((question) => question.kind === 'cover_letter')
   const coverReady = Boolean(application.job.cover_letter_pdf_url)
   const complete = answerable.every((question) => (values[question.id] || '').trim()) && (!needsCover || coverReady)
@@ -126,7 +148,7 @@ export function QuestionsView({ application, busy, onSubmit }) {
   function submit() {
     onSubmit({
       answers: answerable.map((question) => ({ id: question.id, answer: (values[question.id] || '').trim() })),
-      save: save ? answerable.map((question) => question.id) : [],
+      save: save ? savable.map((question) => question.id) : [],
     })
   }
 
@@ -148,7 +170,10 @@ export function QuestionsView({ application, busy, onSubmit }) {
               )}
             </>
           ) : (
-            <Field label={question.label} hint={t('applications.questionRequired')}>
+            <Field
+              label={question.label}
+              hint={question.kind === 'code' ? t('applications.questionCodeHint').replace('{time}', until) : t('applications.questionRequired')}
+            >
               <QuestionInput
                 question={question}
                 value={values[question.id] || ''}
@@ -158,7 +183,12 @@ export function QuestionsView({ application, busy, onSubmit }) {
           )}
         </section>
       ))}
-      {answerable.length ? (
+      {until && !questions.some((question) => question.kind === 'code') ? (
+        <p className="text-sm font-semibold text-foreground" data-testid="application-live-until">
+          {t('applications.liveAnswerHint').replace('{time}', until)}
+        </p>
+      ) : null}
+      {savable.length ? (
         <label className="flex items-center gap-3 text-[15px] text-foreground">
           <Checkbox checked={save} onCheckedChange={(checked) => setSave(checked === true)} aria-label={t('applications.questionsSave')} />
           <span>{t('applications.questionsSave')}</span>
@@ -182,7 +212,8 @@ function rowValue(row, t) {
 }
 
 export function ReadyView({ application, busy, onSend, onCancel }) {
-  const { t } = useLanguage()
+  const { t, lang } = useLanguage()
+  const until = liveTime(application, lang)
   const [all, setAll] = useState(false)
   const rows = application.summary || []
   const visible = all ? rows : rows.slice(0, VISIBLE_ROWS)
@@ -200,6 +231,11 @@ export function ReadyView({ application, busy, onSend, onCancel }) {
             .filter(Boolean)
             .join(' · ')}
         </p>
+        {until ? (
+          <p className="text-sm font-semibold text-foreground" data-testid="application-live-until">
+            {t('applications.liveConfirmHint').replace('{time}', until)}
+          </p>
+        ) : null}
         {application.form_screenshot_url ? (
           <a
             href={application.form_screenshot_url}

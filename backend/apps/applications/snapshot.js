@@ -76,6 +76,23 @@
     }
     return text
   }
+  // Sprint 95: domanda obbligatoria segnata solo da un elemento a parte
+  // (es. Phenom: <span class="required">*</span> nell'etichetta, con
+  // l'aria-label del gruppo senza asterisco).
+  const REQUIRED_MARK = '.required, .mandatory, .asterisk, [class*="required" i], abbr[title*="required" i], abbr[title*="obbligatori" i]'
+  const groupRequired = (el, name, radios) => {
+    let wrapper = el.parentElement
+    while (wrapper && wrapper !== document.body && !radios.every((r) => wrapper.contains(r))) wrapper = wrapper.parentElement
+    let box = wrapper
+    for (let depth = 0; box && box !== document.body && depth < 4; depth++) {
+      const marks = Array.from(box.querySelectorAll(REQUIRED_MARK)).filter((m) => !radios.some((r) => m === r || m.contains(r)) && !m.matches('input, select, textarea'))
+      if (marks.some((m) => /\*|required|obbligatori|erforderlich|obligatoire/i.test(m.innerText || m.getAttribute('title') || '') || !clean(m.innerText))) return true
+      const parent = box.parentElement
+      if (!parent || parent === document.body || parent.tagName === 'FORM' || otherControl(parent, name)) break
+      box = parent
+    }
+    return false
+  }
   const groupLabel = (el, name, radios, options) => {
     const group = el.closest('[role="radiogroup"], [role="group"]')
     if (group) {
@@ -125,7 +142,8 @@
         const radios = Array.from(document.querySelectorAll('input[type="radio"]')).filter((r) => (r.name || r.id) === name && isVisible(r))
         const options = radios.slice(0, 50).map(optionLabel)
         const label = groupLabel(el, name, radios.length ? radios : [el], options)
-        const required = isRequired(el, label) || radios.some((r) => r.required) || Boolean(el.closest('[aria-required="true"]'))
+        const required = isRequired(el, label) || radios.some((r) => r.required) || Boolean(el.closest('[aria-required="true"]')) ||
+          groupRequired(el, name, radios.length ? radios : [el])
         group = { id: tag(el), key: keyFor(`radio:${name || label}`), kind: 'radio', name, label, required, options: [], value: '' }
         radioGroups[name] = group
         fields.push(group)

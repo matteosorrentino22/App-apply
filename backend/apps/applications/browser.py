@@ -101,7 +101,7 @@ CONSENT_JS = """() => {
   const IDS = ['#onetrust-reject-all-handler', '.ot-pc-refuse-all-handler', '#CybotCookiebotDialogBodyButtonDecline',
     '#CybotCookiebotDialogBodyLevelButtonLevelOptinDeclineAll']
   const REJECT = /^(reject( all| all cookies)?|decline( all)?|refuse( all)?|deny( all)?|only (necessary|essential|required)( cookies)?|(use |allow |accept )?(only )?(strictly )?(necessary|essential|required) (cookies )?only|necessary cookies|continue without accepting|alle ablehnen|ablehnen|nur (notwendige|erforderliche|essenzielle)( cookies)?( akzeptieren| zulassen)?|rifiuta( tutti| tutto)?|solo (cookie )?(necessari|essenziali|tecnici)|tout refuser|refuser( tout)?|continuer sans accepter|rechazar( todo| todas)?)$/i
-  const CLOSE = /^(close|chiudi|schliessen|schließen|fermer|cerrar|×|✕|x)$/i
+  const CLOSE = /^(close|dismiss|chiudi|schliessen|schließen|fermer|cerrar|×|✕|x)$/i
   const ACCEPT = /^(accept( all)?( cookies)?|allow( all)?( cookies)?|agree|i agree|ok|got it|alle akzeptieren|akzeptieren|zustimmen|alle zulassen|accetta( tutti| tutto)?|accetto|tout accepter|accepter|j'accepte|aceptar( todo| todas)?)$/i
   const label = (el) => (el.innerText || el.value || el.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim()
   const boxes = Array.from(document.querySelectorAll(BOXES)).filter((box) => box !== document.body && box !== document.documentElement && visible(box))

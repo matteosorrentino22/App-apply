@@ -333,6 +333,16 @@ def answer_questions(application, answers, save_ids=()):
     if application.status != Status.NEEDS_INPUT:
         raise ValueError(_("La candidatura non sta aspettando risposte."))
     questions = {q["id"]: q for q in application.pending_questions or []}
+    if any(q.get("expires_at") for q in questions.values()):
+        return _answer_live(application, questions, answers, save_ids)
+    given = _given_answers(application, questions, answers, save_ids)
+    _store_answers(application, given)
+    application.pending_questions = []
+    application.save(update_fields=["user_answers", "pending_questions", "updated_at"])
+    return enqueue(application)
+
+
+def _given_answers(application, questions, answers, save_ids):
     given = []
     for item in answers:
         question = questions.get(item.get("id"))
@@ -347,6 +357,10 @@ def answer_questions(application, answers, save_ids=()):
         raise ValueError(_("Rispondi a tutte le domande."))
     if any(q.get("kind") == "cover_letter" for q in questions.values()) and not application.job.cover_letter_documents.exists():
         raise ValueError(_("Il modulo chiede una cover letter: generala prima di riprendere."))
+    return given
+
+
+def _store_answers(application, given):
     to_save = [g for g in given if g["save"]]
     if to_save:
         stored, _created = ApplicationAnswers.objects.get_or_create(user=application.user)
@@ -360,9 +374,43 @@ def answer_questions(application, answers, save_ids=()):
         *(application.user_answers or []),
         *({"question": g["question"], "field": g["field"], "answer": g["answer"]} for g in given),
     ][-50:]
-    application.pending_questions = []
-    application.save(update_fields=["user_answers", "pending_questions", "updated_at"])
-    return enqueue(application)
+
+
+def _live_expired(deadline):
+    from django.utils.dateparse import parse_datetime
+
+    moment = parse_datetime(deadline or "")
+    return moment is None or timezone.now() >= moment
+
+
+def _answer_live(application, questions, answers, save_ids):
+    """Sprint 95: risposte (o codice di verifica) mentre il worker tiene
+    aperta la pagina del modulo: il worker le legge e riprende nella stessa
+    sessione, senza rimettere in coda. Il codice va solo nella cache, per
+    il tempo dell'attesa: mai nel database, nei log o al modello AI."""
+    from django.core.cache import cache
+
+    from .tasks import LIVE_WAIT_SECONDS, code_cache_key
+
+    with transaction.atomic():
+        locked = JobApplication.objects.select_for_update().select_related("job", "user").get(pk=application.pk)
+        if locked.status != Status.NEEDS_INPUT or locked.pending_questions != application.pending_questions:
+            raise ValueError(_("La candidatura non sta aspettando risposte."))
+        if any(_live_expired(q.get("expires_at")) for q in questions.values()):
+            raise ValueError(_("Il tempo per rispondere è scaduto: la pagina del modulo è stata chiusa."))
+        code = next((q for q in questions.values() if q.get("kind") == "code"), None)
+        if code is not None:
+            value = next((str(item.get("answer", "")).strip() for item in answers if item.get("id") == code["id"]), "")
+            if not value:
+                raise ValueError(_("Scrivi il codice di verifica."))
+            cache.set(code_cache_key(locked.pk), value[:20], LIVE_WAIT_SECONDS)
+        else:
+            _store_answers(locked, _given_answers(locked, questions, answers, save_ids))
+        locked.status = Status.RUNNING
+        locked.pending_questions = []
+        locked.save(update_fields=["status", "user_answers", "pending_questions", "updated_at"])
+    application.refresh_from_db()
+    return application
 
 
 def confirm_send(application):
@@ -373,11 +421,17 @@ def confirm_send(application):
         if locked.status != Status.READY:
             raise ValueError(_("La candidatura non è pronta da inviare."))
         ensure_not_sent(locked)
+        live_until = (locked.submit_button or {}).get("live_until")
+        if live_until and _live_expired(live_until):
+            raise ValueError(_("Il tempo per confermare è scaduto: la pagina del modulo è stata chiusa."))
         locked.status = Status.SUBMITTING
         locked.queued_at = timezone.now()
-        locked.dispatched_at = None
+        # Sprint 95: con la pagina aperta il clic lo fa il worker che la
+        # tiene (lock in `tasks._take_live_send`), nessun nuovo task.
+        locked.dispatched_at = timezone.now() if live_until else None
         locked.save(update_fields=["status", "queued_at", "dispatched_at", "updated_at"])
-    transaction.on_commit(lambda: dispatch(locked.pk))
+    if not live_until:
+        transaction.on_commit(lambda: dispatch(locked.pk))
     return locked
 
 

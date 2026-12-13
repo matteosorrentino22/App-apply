@@ -59,6 +59,7 @@ COME LAVORI
 - Puoi chiamare più strumenti nello stesso turno sulla stessa pagina. Dopo un clic su "Avanti" ricevi la pagina nuova. Se compaiono errori di validazione, correggili.
 - Se la pagina è la descrizione dell'offerta, premi il pulsante o link che apre il modulo ("Apply", "Candidati").
 - Se la pagina dice che l'annuncio non è più disponibile (chiuso, scaduto, posizione già coperta, "no longer accepting applications"): handoff con posting_closed.
+- CODICE DI VERIFICA: se il sito manda un codice (email o SMS) da inserire, premi una sola volta il pulsante che lo manda (se serve), poi chiama ask_user con una sola domanda kind "code" e field_id del campo del codice. Il sistema lo chiede all'utente e lo scrive lui nel campo: tu non lo vedi. Non premere mai di nuovo il pulsante che manda il codice.
 - Se il modulo non è compilabile con questi strumenti (campi che non reagiscono, pagina vuota dopo vari tentativi, nessun modulo): handoff con unsupported. Un campo obbligatorio senza dato non è un motivo di handoff: è una domanda per ask_user.
 """
 
@@ -145,7 +146,7 @@ TOOLS = [
                         "properties": {
                             "field_id": {"type": "string"},
                             "question": {"type": "string", "description": "Domanda breve, nella lingua dell'utente."},
-                            "kind": {"type": "string", "enum": ["text", "number", "yes_no", "choice", "cover_letter"]},
+                            "kind": {"type": "string", "enum": ["text", "number", "yes_no", "choice", "cover_letter", "code"]},
                             "options": {"type": "array", "items": {"type": "string"}},
                         },
                         "required": ["question", "kind"],
@@ -182,7 +183,7 @@ TOOLS = [
 
 @dataclass
 class Outcome:
-    kind: str  # needs_input | ready | handoff | failed | limit
+    kind: str  # needs_input | ready | handoff | failed | limit | expired
     questions: list = field(default_factory=list)
     reason: str = ""
     note: str = ""
@@ -197,6 +198,9 @@ class RunState:
     steps: int = 0
     cost: Decimal = Decimal("0")
     started: float = field(default_factory=time.monotonic)
+    # Sprint 95: dopo un codice di verifica la sessione del browser resta la
+    # stessa fino all'invio (domande e conferma si aspettano qui).
+    live: bool = False
 
 
 def format_snapshot(snapshot, with_text=True):
@@ -253,8 +257,12 @@ def _page_changed(before, after):
 
 
 class Agent:
-    def __init__(self, session, package, state=None, client=None, model=None, on_progress=None, user_id=None):
+    def __init__(self, session, package, state=None, client=None, model=None, on_progress=None, user_id=None, wait_for_user=None):
         self.session = session
+        # Sprint 95: wait_for_user(kind, questions) aspetta l'utente con la
+        # pagina aperta ("code" → il codice, "answers" → le risposte date),
+        # None se il tempo scade o la candidatura è stata fermata.
+        self.wait_for_user = wait_for_user
         self.package = package
         self.state = state or RunState()
         self.client = client
@@ -283,6 +291,10 @@ class Agent:
         self.refresh()
         done = 0
         for entry in plan:
+            if entry["op"] == "code" or entry.get("sends_code"):
+                # Sprint 95: il clic che manda un codice di verifica non si
+                # ripete mai (il codice vale solo nella sessione in cui è arrivato).
+                break
             try:
                 self._apply(entry)
             except (ElementNotFound, ValueNotAccepted, KeyError, ValueError):
@@ -394,6 +406,50 @@ class Agent:
         names = {e.get("value") for e in self.state.plan if e["page"] == self.state.page and e["op"] == "upload"}
         return sum(1 for name in names if name and name not in in_fields and name in page)
 
+    def _wait(self, kind, questions):
+        started = time.monotonic()
+        try:
+            return self.wait_for_user(kind, questions)
+        finally:
+            # L'attesa dell'utente non conta nel tempo massimo dell'agente.
+            self.state.started += time.monotonic() - started
+
+    def _needs_input(self, questions):
+        """Domande all'utente: di norma la compilazione si ferma; con la
+        sessione aperta dopo un codice (Sprint 95) si aspetta qui."""
+        if not self.state.live:
+            return "ok", Outcome("needs_input", questions=questions), False
+        answers = self._wait("answers", questions)
+        if answers is None:
+            return "ok", Outcome("expired"), False
+        lines = [f"- {a.get('question', '')}: {a.get('answer', '')}" for a in answers]
+        return "Risposte dell'utente:\n" + "\n".join(lines), None, False
+
+    def _ask_code(self, item):
+        target = _find(self.snapshot, item.get("field_id", "")) if item.get("field_id") else None
+        if target is None or target["kind"] not in ("text", "textarea"):
+            return "Errore: indica in field_id il campo di testo dove va il codice.", None, True
+        if self.wait_for_user is None:
+            return "ok", Outcome("handoff", reason="unsupported", note="codice di verifica"), False
+        # Il clic che ha fatto partire il codice: mai ripetuto in un replay.
+        click = next((entry for entry in reversed(self.state.plan) if entry["op"] == "click"), None)
+        if click is not None:
+            click["sends_code"] = True
+        question = {"id": "q1", "label": str(item.get("question", ""))[:300], "kind": "code", "options": [],
+                    "field_label": target["label"]}
+        code = self._wait("code", [question])
+        if not code:
+            return "ok", Outcome("expired"), False
+        try:
+            self.session.fill(target["id"], code, kind=target["kind"])
+        except ValueNotAccepted:
+            return "Errore: il sito non ha accettato il codice nel campo.", None, True
+        # Il codice non va mai nel piano, nei log o al modello.
+        self._record({"op": "code", "key": target["key"], "label": target["label"], "source": "user"})
+        self.state.live = True
+        return (f"Il sistema ha scritto il codice dell'utente nel campo [{target['id']}]. "
+                "Ora premi il pulsante che conferma il codice o continua con il modulo."), None, False
+
     # -- strumenti -----------------------------------------------------------
     def _execute(self, name, args):
         """(testo del risultato, Outcome o None, errore?)"""
@@ -407,9 +463,12 @@ class Agent:
                 # i campi obbligatori senza dato diventano domande.
                 questions = self._questions_for_empty_required()
                 if questions:
-                    return "ok", Outcome("needs_input", questions=questions), False
+                    return self._needs_input(questions)
             return "ok", Outcome("handoff", reason=reason, note=str(args.get("note", ""))[:300]), False
         if name == "ask_user":
+            code = next((item for item in (args.get("questions") or []) if item.get("kind") == "code"), None)
+            if code is not None:
+                return self._ask_code(code)
             questions = []
             for index, item in enumerate((args.get("questions") or [])[:MAX_QUESTIONS], start=1):
                 target = _find(snapshot, item.get("field_id", "")) if item.get("field_id") else None
@@ -424,7 +483,7 @@ class Agent:
                 )
             if not questions:
                 return "Errore: nessuna domanda.", None, True
-            return "ok", Outcome("needs_input", questions=questions), False
+            return self._needs_input(questions)
         if name == "ready_to_submit":
             button = _find(snapshot, args.get("submit_button_id", ""), "buttons")
             if button is None or button["kind"] == "link":
@@ -660,6 +719,13 @@ def submit(session, package, plan, submit_button):
         # dei campi: si aspetta la fine e si ricompilano i campi svuotati.
         session.wait_quiet(timeout_ms=15000)
         agent.refill_cleared(plan)
+    return click_submit(session, agent, submit_button)
+
+
+def click_submit(session, agent, submit_button):
+    """Il clic d'invio sul modulo già compilato (anche nella stessa sessione
+    della compilazione, Sprint 95: pagina aperta con un codice di verifica)."""
+    agent.refresh()
     button = _find_key(agent.snapshot, submit_button.get("key", ""), "buttons")
     if button is None:
         return "mismatch", [], b""

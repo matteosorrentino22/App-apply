@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Apply (modulo finto Sprint 95)</title></head>
+<body>
+  <!-- Modulo finto per i test dello Sprint 95: il portale manda un codice di
+       verifica all'email prima del modulo. Il codice è sempre 246810 (finto)
+       e vale solo per l'ultimo invio: ogni clic su "Send code" ne manda uno
+       nuovo e invalida il precedente (come i portali veri). Codici mandati e invii si leggono nelle
+       richieste al server del test. -->
+  <h1>Business Analyst</h1>
+  <section id="step-email">
+    <label>Email address * <input type="email" id="email" required></label>
+    <button type="button" id="send">Send code</button>
+  </section>
+  <section id="step-code" hidden>
+    <p>We have sent a verification code to your email address.</p>
+    <label>Verification code * <input id="code" required></label>
+    <button type="button" id="verify">Verify</button>
+    <span id="code-error" class="error" hidden>The code is not valid</span>
+  </section>
+  <form id="step-form" hidden>
+    <label>Full name * <input id="name" required></label>
+    <label>Resume * <input type="file" id="cv" required></label>
+    <button type="submit">Submit application</button>
+  </form>
+  <p id="thanks" hidden>Thank you for applying!</p>
+  <script>
+    window.__codesSent = 0
+    document.getElementById('send').addEventListener('click', () => {
+      window.__codesSent += 1
+      fetch(`/sprint95_code_sent?n=${window.__codesSent}`).catch(() => null)
+      document.getElementById('step-email').hidden = true
+      document.getElementById('step-code').hidden = false
+    })
+    document.getElementById('verify').addEventListener('click', () => {
+      const ok = window.__codesSent === 1 && document.getElementById('code').value === '246810'
+      document.getElementById('code-error').hidden = ok
+      if (!ok) return
+      document.getElementById('step-code').hidden = true
+      document.getElementById('step-form').hidden = false
+    })
+    document.getElementById('step-form').addEventListener('submit', (event) => {
+      event.preventDefault()
+      window.__sent = (window.__sent || 0) + 1
+      fetch(`/sprint95_submitted?name=${encodeURIComponent(document.getElementById('name').value)}`).catch(() => null)
+      document.getElementById('step-form').hidden = true
+      document.getElementById('thanks').hidden = false
+    })
+  </script>
+</body>
+</html>

@@ -119,6 +119,20 @@ def _answers_rows(answers, consent):
     return rows
 
 
+def current_user_answers(application, answers):
+    """Sprint 95: risposte date per questa candidatura ancora valide. Della
+    stessa domanda resta l'ultima risposta; una domanda salvata anche tra le
+    risposte standard usa quella standard, che l'utente può aver corretto
+    dopo (prima una risposta vecchia della candidatura prevaleva)."""
+    standard = {str(item.get("question", "")).strip().lower() for item in (answers.custom_answers if answers else None) or []}
+    latest = {}
+    for item in application.user_answers or []:
+        key = (str(item.get("question", "")).strip().lower(), str(item.get("field", "")).strip().lower())
+        latest.pop(key, None)
+        latest[key] = item
+    return [item for (question, _field), item in latest.items() if question not in standard]
+
+
 def build_package(application):
     job = application.job
     user = application.user
@@ -165,7 +179,7 @@ def build_package(application):
         f"- Domanda: {item.get('question')}"
         + (f" (campo: {item['field']})" if item.get("field") and item.get("field") != item.get("question") else "")
         + f" → Risposta: {item.get('answer')}"
-        for item in application.user_answers or []
+        for item in current_user_answers(application, answers)
     ]
     text = "\n\n".join(
         [
