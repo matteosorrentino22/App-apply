@@ -177,6 +177,40 @@ class FakeFormsTests(TestCase):
         self.assertEqual(sent, {"email": "maria@example.com", "right": "Yes", "years": "opt_2"})
 
     # -- pulsante che apre il modulo ------------------------------------------
+    def test_replay_waits_for_the_resume_analysis_before_the_choices(self):
+        # Caso reale (R3): nella ricompilazione dell'invio la scelta subito dopo
+        # il caricamento del CV non cambiava stato (il sito analizzava il CV).
+        cv = Document("CV Maria Rossi.pdf", b"%PDF-1.4 test")
+        url = f"{self.base}/sprint95_parse_radio.html"
+        with FormSession(url) as session:
+            session.open()
+            agent = Agent(session, _package(cv=cv))
+            snapshot = agent.refresh()
+            upload = next(f for f in snapshot["fields"] if f["kind"] == "file")
+            self.assertFalse(agent._execute("upload_file", {"field_id": upload["id"], "document": "cv"})[2])
+            session.wait_quiet()
+            radio = next(f for f in agent.refresh()["fields"] if f["kind"] == "radio")
+            self.assertFalse(agent._execute("select_option", {"field_id": radio["id"], "option": "No", "source": "answers"})[2])
+            plan = list(agent.state.plan)
+            button = next(b for b in agent.refresh()["buttons"] if b["submit_like"])
+        with FormSession(url) as session:
+            session.open()
+            result, _errors, _shot = submit(session, _package(cv=cv), plan, {"key": button["key"], "label": button["label"]})
+            sent = session.page.evaluate("window.__sent || null")
+        self.assertEqual(result, "submitted")
+        self.assertEqual(sent, {"rtw": "No"})
+
+    def test_a_choice_the_page_refuses_stops_the_replay_without_an_error(self):
+        url = f"{self.base}/sprint95_parse_radio.html"
+        with FormSession(url) as session:
+            session.open()
+            agent = Agent(session, _package())
+            agent.refresh()
+            session.page.evaluate("document.querySelectorAll('input[name=rtw]').forEach(r => r.addEventListener('click', e => e.preventDefault()))")
+            radio = next(f for f in agent.snapshot["fields"] if f["kind"] == "radio")
+            plan = [{"page": 1, "op": "select", "key": radio["key"], "value": "No", "source": "answers"}]
+            self.assertEqual(agent.replay(plan), 0)
+
     def test_apply_for_this_role_opens_the_form_and_is_never_the_submit(self):
         cv = Document("CV Maria Rossi.pdf", b"%PDF-1.4 test")
         with FormSession(f"{self.base}/sprint95_wizard.html") as session:

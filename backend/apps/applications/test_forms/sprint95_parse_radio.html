@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Apply (modulo finto Sprint 95)</title></head>
+<body>
+  <!-- Modulo finto per i test dello Sprint 95: dopo il caricamento del CV il
+       sito lo "analizza" con una richiesta lenta e intanto ignora i clic sulle
+       domande a scelta (il pulsante radio non cambia stato), come un portale
+       reale durante la ricompilazione veloce dell'invio. -->
+  <form id="apply">
+    <label for="cv">Resume/CV</label>
+    <input type="file" id="cv" name="cv">
+    <fieldset>
+      <legend>Do you currently hold the right to work in the country? *</legend>
+      <label><input type="radio" name="rtw" value="Yes" required> Yes</label>
+      <label><input type="radio" name="rtw" value="No"> No</label>
+    </fieldset>
+    <span id="status"></span>
+    <button type="submit">Submit application</button>
+  </form>
+  <script>
+    let analyzing = false
+    document.getElementById('cv').addEventListener('change', () => {
+      analyzing = true
+      document.getElementById('status').textContent = 'Analyzing resume…'
+      fetch('/parse').then(() => {
+        document.getElementById('status').textContent = ''
+        analyzing = false
+      })
+    })
+    document.querySelectorAll('input[name="rtw"]').forEach((radio) => radio.addEventListener('click', (event) => {
+      if (analyzing) event.preventDefault()
+    }))
+    document.getElementById('apply').addEventListener('submit', (event) => {
+      event.preventDefault()
+      if (analyzing) return
+      const checked = document.querySelector('input[name="rtw"]:checked')
+      window.__sent = { rtw: checked ? checked.value : null }
+      document.body.innerHTML = '<h1>Application submitted!</h1>'
+    })
+  </script>
+</body>
+</html>

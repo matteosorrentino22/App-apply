@@ -642,7 +642,17 @@ class FormSession:
                     "el => (el.dataset.aaOption || (el.labels && el.labels[0] && el.labels[0].innerText) || el.value || '').replace(/\\s+/g, ' ').trim()"
                 )
                 if label.lower() == option.lower() or (option.lower() in label.lower() and len(option) > 2):
-                    radio.check(force=True)
+                    try:
+                        radio.check(force=True)
+                    except Exception:
+                        # Sprint 95 (R3): un sito occupato (es. l'analisi del CV
+                        # appena caricato) può ignorare il clic: si aspetta che
+                        # la pagina sia ferma e si riprova una volta.
+                        self.wait_quiet(timeout_ms=15000)
+                        try:
+                            radio.check(force=True)
+                        except Exception as exc:
+                            raise ValueNotAccepted(f"{element_id}: {option}") from exc
                     return
             raise ElementNotFound(f"{element_id}: {option}")
         if kind == "combobox":

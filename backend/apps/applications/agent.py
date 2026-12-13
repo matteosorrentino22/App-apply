@@ -299,6 +299,15 @@ class Agent:
                 self._apply(entry)
             except (ElementNotFound, ValueNotAccepted, KeyError, ValueError):
                 break
+            except Exception as exc:
+                # Sprint 95 (R3): un errore del browser su una voce ferma la
+                # ricompilazione (come un campo non trovato), non tutto il task.
+                logger.info("Ricompilazione fermata alla voce %s (%s)", entry.get("op"), type(exc).__name__)
+                break
+            if entry["op"] == "upload" and hasattr(self.session, "wait_quiet"):
+                # Sprint 95 (R3): come l'agente, che tra un passo e l'altro dà
+                # al sito il tempo di analizzare il CV appena caricato.
+                self.session.wait_quiet(timeout_ms=15000)
             done += 1
             self.state.plan.append(entry)
             self.state.page = entry.get("page", self.state.page)

@@ -54,6 +54,16 @@ Frontend: domanda "codice" (campo con `autocomplete="one-time-code"`, mai tra qu
 
 Test R2 (`test_sprint95.py`, 8 test nuovi): modulo finto con codice (`sprint95_otp.html`: ogni "Send code" invalida il codice precedente) compilato dal task vero con un modello finto e un "utente" in un thread che scrive il codice e conferma: un solo codice mandato, un solo invio, nessun nuovo task, codice mai al modello, nel piano, nelle risposte o nel riepilogo; codice non arrivato in tempo (Non riuscita, piano azzerato, nessun nuovo codice); conferma non arrivata (nessun invio); senza attesa il codice va a mano; servizi (codice solo nella cache, risposte vive salvate, scadenze rifiutate, conferma viva senza task); precedenza delle risposte standard; domanda a scelta obbligatoria con l'asterisco a parte (modulo finto Phenom).
 
+## Nuovi tentativi dopo R2 (2026-12-13)
+- **Phenom**: ricompilata da capo (piano azzerato, §7.9 di DEPLOY). Questa volta la domanda obbligatoria a scelta sugli anni di esperienza nel settore è stata riconosciuta e chiesta all'utente; risposta data con la regola dei fatti (nel profilo e nel CV non c'è esperienza in quel settore: "meno di 5 anni", la risposta vera e più prudente; non salvata tra le risposte standard). Riepilogo controllato (indirizzo, CAP e regione delle risposte standard attuali), invio confermato. **L'invio si è fermato prima del clic**: nella ricompilazione veloce del modulo il sito stava ancora analizzando il CV appena caricato e ha ignorato la scelta della prima domanda a scelta ("Clicking the checkbox did not change its state"); l'eccezione ha portato la candidatura in Non riuscita senza alcun clic d'invio.
+
+## Rilascio R3 — ricompilazione dell'invio con i siti lenti
+1. `Agent.replay`: dopo un caricamento (`upload`) si aspetta che la pagina sia ferma (`wait_quiet`, al massimo 15 s), come fa di fatto l'agente tra un passo e l'altro.
+2. `FormSession.select` (radio): se il clic non cambia lo stato si aspetta che la pagina sia ferma e si riprova una volta; poi `ValueNotAccepted` (la ricompilazione si ferma in modo pulito: all'invio esito `mismatch`, nuova compilazione e nuova conferma, nessun clic d'invio).
+3. Ogni altro errore del browser su una voce ferma la ricompilazione invece del task.
+
+Test R3 (2 nuovi, modulo finto `sprint95_parse_radio.html` che ignora i clic sulle scelte mentre "analizza" il CV): la ricompilazione dell'invio aspetta l'analisi e il modulo parte con la scelta giusta; una scelta rifiutata dal sito ferma la ricompilazione senza errore.
+
 ## Portali con registrazione (Parte 4) — proposta
 Oggi l'agente non accede e non crea account (`login_required`, Da fare a mano). Portali con account tra quelli visti: Workday (un account **per azienda**, sul tenant dell'azienda), SuccessFactors (account per sito carriere; alcuni permettono la candidatura come ospite), Umantis, portali propri di grandi società di consulenza, Salesforce Sites. Lever, Greenhouse, SmartRecruiters, Phenom e i moduli dei siti propri di solito non chiedono un account.
 
@@ -66,6 +76,7 @@ Oggi l'agente non accede e non crea account (`login_required`, Da fare a mano). 
 ## Verifica
 - R1: `test_sprint95` 16/16 (tre esecuzioni di fila); suite completa 668 test, verde dopo una correzione: nel log di Playwright di un clic intercettato compare anche "performing click action" (l'evento viene fermato prima di arrivare al pulsante, come nel caso reale), quindi il clic è "mai partito" se manca "click action done"; il test del banner tardivo ora lo fa comparire quando il puntatore arriva sul pulsante (prima dipendeva dai tempi). `apps.applications` + `test_i18n` 129/129 dopo la correzione; lint (9 avvisi già presenti) e build del frontend.
 - R2: `test_sprint95` 24/24; suite completa **676 test verdi** (455 s); lint (9 avvisi già presenti, 0 errori) e build del frontend.
+- R3: riprodotto prima sul modulo finto (stesso errore di Playwright), poi `apps.applications` 122/122 dopo la correzione (solo codice di `applications`, nessun testo nuovo).
 
 ## Cosa manca (in corso)
 - Nuovi tentativi delle cinque candidature dopo R1; OTP con la sessione aperta; verifica delle altre candidature; portali con account; confronto dei modelli.
