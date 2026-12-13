@@ -645,14 +645,20 @@ class FormSession:
                     try:
                         radio.check(force=True)
                     except Exception:
-                        # Sprint 95 (R3): un sito occupato (es. l'analisi del CV
-                        # appena caricato) può ignorare il clic: si aspetta che
-                        # la pagina sia ferma e si riprova una volta.
+                        # Sprint 95: la scelta non ha cambiato stato. Un banner
+                        # dei cookie comparso dopo l'apertura copre la pagina
+                        # (il clic forzato colpisce il velo, R4) o il sito è
+                        # occupato (analisi del CV appena caricato, R3): si
+                        # chiude il banner, si aspetta la pagina ferma e si
+                        # riprova, poi con un clic dal DOM.
+                        self.dismiss_consent()
                         self.wait_quiet(timeout_ms=15000)
                         try:
                             radio.check(force=True)
                         except Exception as exc:
-                            raise ValueNotAccepted(f"{element_id}: {option}") from exc
+                            radio.evaluate("el => el.click()")
+                            if not radio.is_checked():
+                                raise ValueNotAccepted(f"{element_id}: {option}") from exc
                     return
             raise ElementNotFound(f"{element_id}: {option}")
         if kind == "combobox":
@@ -671,6 +677,8 @@ class FormSession:
             # grafico che non cambia stato al clic di Playwright): clic dal DOM,
             # poi controllo dello stato.
             if locator.is_checked() != checked:
+                # Sprint 95 (R4): anche un banner dei cookie comparso dopo.
+                self.dismiss_consent()
                 locator.evaluate("el => el.click()")
             if locator.is_checked() != checked:
                 raise

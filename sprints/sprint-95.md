@@ -64,6 +64,10 @@ Test R2 (`test_sprint95.py`, 8 test nuovi): modulo finto con codice (`sprint95_o
 
 Test R3 (2 nuovi, modulo finto `sprint95_parse_radio.html` che ignora i clic sulle scelte mentre "analizza" il CV): la ricompilazione dell'invio aspetta l'analisi e il modulo parte con la scelta giusta; una scelta rifiutata dal sito ferma la ricompilazione senza errore.
 
+## Nuovo tentativo dopo R3 e rilascio R4 — banner dei cookie comparso dopo l'apertura
+- **Phenom** (Riprova dopo R3): la ricompilazione è andata avanti, ma nessuna domanda a scelta accettava la risposta (anche dopo l'attesa di R3) e l'agente ha passato la candidatura a mano ("i pulsanti radio non reagiscono"). Dalle pagine viste dall'agente su Langfuse: il **banner dei cookie** (OneTrust) era comparso **dopo** l'apertura, quindi dopo la chiusura automatica. Il clic forzato sulla scelta finiva sul velo scuro del banner (la scelta non cambiava stato), mentre i campi di testo si compilavano lo stesso. In una pagina appena aperta, con il banner chiuso, le scelte funzionano (prova senza dati, solo clic sulle opzioni). Lo stesso banner spiega con ogni probabilità anche l'errore dell'invio dopo R2.
+- **R4**: se una scelta non cambia stato, `FormSession.select` chiude il banner dei cookie (`dismiss_consent`), aspetta la pagina ferma, riprova e infine usa un clic dal DOM, poi `ValueNotAccepted`; anche le caselle chiudono il banner prima del clic dal DOM. Test: banner che compare quando il puntatore arriva sulla scelta (`sprint95_consent.html?late=radio`), poi la scelta riesce e il banner risulta chiuso con "Reject All".
+
 ## Portali con registrazione (Parte 4) — proposta
 Oggi l'agente non accede e non crea account (`login_required`, Da fare a mano). Portali con account tra quelli visti: Workday (un account **per azienda**, sul tenant dell'azienda), SuccessFactors (account per sito carriere; alcuni permettono la candidatura come ospite), Umantis, portali propri di grandi società di consulenza, Salesforce Sites. Lever, Greenhouse, SmartRecruiters, Phenom e i moduli dei siti propri di solito non chiedono un account.
 

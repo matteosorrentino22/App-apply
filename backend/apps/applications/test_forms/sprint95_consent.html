@@ -5,10 +5,17 @@
   <!-- Modulo finto per i test dello Sprint 95: banner dei cookie con il velo
        scuro che copre la pagina (come quello di OneTrust). Con ?late=1 il
        banner compare quando il puntatore arriva sul pulsante d'invio, così
-       copre il clic. Con ?other=1 il velo non è un banner dei cookie. -->
+       copre il clic. Con ?late=radio compare quando il puntatore arriva su
+       una domanda a scelta (il clic forzato colpisce il velo e la scelta non
+       cambia). Con ?other=1 il velo non è un banner dei cookie. -->
   <h1>Product Manager</h1>
   <form id="form" onsubmit="event.preventDefault(); window.__sent = (window.__sent || 0) + 1; document.getElementById('thanks').hidden = false; this.hidden = true;">
     <label>Full name * <input id="name" name="name" required></label>
+    <fieldset>
+      <legend>Do you currently hold the right to work in the country?</legend>
+      <label><input type="radio" name="rtw" value="Yes"> Yes</label>
+      <label><input type="radio" name="rtw" value="No"> No</label>
+    </fieldset>
     <button type="submit">Submit application</button>
   </form>
   <p id="thanks" hidden>Thank you for applying!</p>
@@ -37,7 +44,9 @@
         sdk.remove()
       }))
     }
-    if (params.get('late')) {
+    if (params.get('late') === 'radio') {
+      document.querySelectorAll('input[name="rtw"]').forEach((radio) => radio.addEventListener('pointerover', showBanner, { once: true }))
+    } else if (params.get('late')) {
       document.querySelector('button[type="submit"]').addEventListener('pointerover', showBanner, { once: true })
     } else {
       showBanner()

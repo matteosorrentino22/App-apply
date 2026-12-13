@@ -87,6 +87,18 @@ class FakeFormsTests(TestCase):
         self.assertEqual(sent, 1)
         self.assertEqual(closed, ["Reject All"])
 
+    def test_banner_that_appears_over_a_choice_is_closed_and_the_choice_retried(self):
+        # Caso reale (R4): il banner compare dopo l'apertura; i campi di testo
+        # si compilano, ma il clic sulla scelta colpisce il velo del banner.
+        with FormSession(f"{self.base}/sprint95_consent.html?late=radio") as session:
+            session.open()
+            self.assertEqual(session.consent_closed, [])
+            agent = Agent(session, _package())
+            radio = next(f for f in agent.refresh()["fields"] if f["kind"] == "radio")
+            self.assertFalse(agent._execute("select_option", {"field_id": radio["id"], "option": "No", "source": "answers"})[2])
+            self.assertEqual(session.page.evaluate("document.querySelector('input[name=rtw]:checked').value"), "No")
+            self.assertEqual(session.consent_closed, ["Reject All"])
+
     def test_covered_button_that_is_not_a_banner_is_never_clicked(self):
         url = f"{self.base}/sprint95_consent.html?other=1"
         plan, button = self._fill_and_plan(url)
