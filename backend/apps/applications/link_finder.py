@@ -88,6 +88,30 @@ CHALLENGE_MARKERS_JS = """() => Boolean(document.querySelector(
 WIDGET_MARKER_JS = """() => Boolean(document.querySelector('iframe[src*="challenges.cloudflare.com"]'))
   && !document.querySelector('input:not([type="hidden"]), textarea, select')"""
 SHORT_PAGE = 800
+
+
+def block_reason(session):
+    """Blocco vero della pagina attuale: pagina di verifica (titolo,
+    elementi tipici, testo breve) o 429; "accesso negato" solo con un
+    403/429 e una pagina quasi vuota. "" se non è un blocco. Sprint 95: anche
+    per la compilazione (agent.py), non solo per la ricerca del link."""
+    status = getattr(session, "document_status", None)
+    page = session.page
+    try:
+        text = page.inner_text("body", timeout=3000)[:3000]
+        title = page.title() or ""
+        marker = bool(page.evaluate(CHALLENGE_MARKERS_JS))
+        widget = bool(page.evaluate(WIDGET_MARKER_JS))
+    except Exception:
+        text, title, marker, widget = "", "", False, False
+    short = len(" ".join(text.split())) < SHORT_PAGE
+    if marker or widget or CHALLENGE_TITLE_RE.search(title) or (short and CHALLENGE_TEXT_RE.search(text)):
+        return f"pagina di verifica (HTTP {status})" if status else "pagina di verifica"
+    if status == 429:
+        return "HTTP 429"
+    if status in (403, 429) and short and DENIED_RE.search(f"{title} {text}"):
+        return f"HTTP {status}: accesso negato"
+    return ""
 # Sprint 94: pagine di errore o di manutenzione (mai link del modulo). Il
 # testo conta solo su una pagina breve: "maintenance" da solo può essere il
 # titolo di un annuncio.
@@ -613,26 +637,7 @@ class LinkFinder:
         return True
 
     def _block_reason(self):
-        """Blocco vero della pagina attuale: pagina di verifica (titolo,
-        elementi tipici, testo breve) o 429; "accesso negato" solo con un
-        403/429 e una pagina quasi vuota. "" se non è un blocco."""
-        status = self.session.document_status
-        page = self.session.page
-        try:
-            text = page.inner_text("body", timeout=3000)[:3000]
-            title = page.title() or ""
-            marker = bool(page.evaluate(CHALLENGE_MARKERS_JS))
-            widget = bool(page.evaluate(WIDGET_MARKER_JS))
-        except Exception:
-            text, title, marker, widget = "", "", False, False
-        short = len(" ".join(text.split())) < SHORT_PAGE
-        if marker or widget or CHALLENGE_TITLE_RE.search(title) or (short and CHALLENGE_TEXT_RE.search(text)):
-            return f"pagina di verifica (HTTP {status})" if status else "pagina di verifica"
-        if status == 429:
-            return "HTTP 429"
-        if status in (403, 429) and short and DENIED_RE.search(f"{title} {text}"):
-            return f"HTTP {status}: accesso negato"
-        return ""
+        return block_reason(self.session)
 
     def _error_page(self):
         """Sprint 94: la pagina attuale è di errore o di manutenzione
@@ -675,7 +680,7 @@ class LinkFinder:
             return self.session.page.evaluate(NAVIGATE_JS)
         except Exception:
             return {"url": self.session.page.url, "title": "", "text": "", "items": [], "fields": 0, "files": 0,
-                    "password": False, "captcha": False, "iframes": [], "lang": "", "alternates": []}
+                    "password": False, "captcha": False, "iframes": [], "lang": "", "alternates": [], "search_page": False}
 
     def _close_cookies(self):
         try:
@@ -1177,6 +1182,10 @@ class LinkFinder:
             return "captcha"
         if snap["password"] or LOGIN_PATH_RE.search(urlsplit(snap["url"]).path or ""):
             return "account"
+        if snap.get("search_page") and not snap["files"]:
+            # Sprint 95: la pagina di ricerca delle offerte (parole chiave e
+            # filtri) non è il modulo, anche con tre campi o più.
+            return "search"
         if snap["fields"] >= 3 or snap["files"]:
             return "form"
         if ACCOUNT_RE.search(snap["text"] or ""):
@@ -1255,6 +1264,10 @@ class LinkFinder:
             # Workday senza opzione ospite: il link è quello dell'annuncio
             # (la pagina di accesso dipende dalla sessione).
             result.outcome, result.url, result.link_kind = "account", start[:2000], "posting"
+        elif state == "search":
+            result.outcome = "not_found"
+            self._note("pagina di ricerca delle offerte, non l'annuncio né il modulo")
+            return
         elif state in ("captcha", "account"):
             result.outcome, result.url, result.link_kind = state, url[:2000], "form"
         elif state == "form":

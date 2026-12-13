@@ -320,6 +320,8 @@ docker run --rm app-apply-web python -c "from cryptography.fernet import Fernet;
 
 La chiave **non si cambia**: con una chiave nuova gli accessi salvati non si leggono più (gli utenti li devono salvare di nuovo). Il backup del database contiene solo la forma cifrata; la chiave sta solo nel `.env` (conservarne una copia fuori dal server, in un posto sicuro, se si vuole poter ripristinare gli accessi da un backup).
 
+**R10** — come R3: solo `agent.py`, `link_finder.py` e `navigate.js` (pagine di verifica nella compilazione, pagine di ricerca delle offerte).
+
 1. **Backup** del database (§6) e coerenza dello stack (§4.3); nessuna raccolta, ricerca del modulo o candidatura in corso.
 2. **Build** come §4.16 punto 3 (`web worker worker-apply beat`, poi `frontend-build`), **avvio** come §4.16 punto 4.
 3. **Verifiche:** coerenza dello stack; `0006` applicata; Admin → Form link searches con la colonna e il filtro "certificate" e il riepilogo dei certificati; lista Candidature con "Aggiorna" e la riga "Aggiornata alle …". Prima ricerca reale solo da un account Executive di prova del committente.

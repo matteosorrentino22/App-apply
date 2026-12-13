@@ -311,6 +311,39 @@ class FakeFormsTests(TestCase):
         for value in ("13/2022", "15/09/2022", "Maria", ""):
             self.assertIsNone(browser.month_year(value), value)
 
+    def test_verification_page_instead_of_the_form_is_a_block_not_an_empty_form(self):
+        # Caso reale (R10): un portale rispondeva con "Just a moment…"
+        # (verifica anti-robot) e l'agente lo passava a mano come "pagina
+        # vuota". Si aspetta come un browser e, se resta, è site_blocked.
+        from . import agent as agent_module
+
+        with patch.object(agent_module, "CHALLENGE_WAIT_MS", 200), FormSession(f"{self.base}/sprint95_challenge.html") as session:
+            session.open()
+            agent = Agent(session, _package())
+            agent.refresh()
+            _text, outcome, error = agent._execute("handoff", {"reason": "unsupported", "note": "pagina vuota"})
+        self.assertFalse(error)
+        self.assertEqual(outcome.reason, "site_blocked")
+        with patch.object(agent_module, "CHALLENGE_WAIT_MS", 4000), FormSession(f"{self.base}/sprint95_challenge.html?pass") as session:
+            session.open()
+            agent = Agent(session, _package())
+            agent.refresh()
+            text, outcome, error = agent._execute("handoff", {"reason": "unsupported", "note": "pagina vuota"})
+            self.assertTrue(error)
+            self.assertIsNone(outcome)
+            self.assertIn("Full name", text)
+
+    def test_pasted_job_search_page_is_not_a_form(self):
+        # Caso reale (R10): il link incollato era la ricerca delle offerte del
+        # portale (parole chiave e filtri), accettata come modulo.
+        from .test_sprint93 import _find
+
+        with self.settings(LINK_PAGE_PAUSE_SECONDS=0):
+            result, _searches, _finder = _find(user_url=f"{self.base}/sprint95_search.html")
+            self.assertEqual(result.outcome, "not_found")
+            result, _searches, _finder = _find(user_url=f"{self.base}/sprint95_upload_name.html")
+            self.assertEqual(result.outcome, "form")
+
     # -- annuncio chiuso --------------------------------------------------
     def test_closed_posting_is_recognised(self):
         with FormSession(f"{self.base}/sprint95_closed.html", any_public_host=True) as session:

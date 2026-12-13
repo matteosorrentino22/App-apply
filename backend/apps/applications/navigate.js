@@ -36,6 +36,18 @@
   }
   const fields = Array.from(document.querySelectorAll('input, textarea, select'))
     .filter((el) => visible(el) && !['hidden', 'submit', 'button', 'search', 'checkbox', 'radio'].includes((el.type || '').toLowerCase()))
+  // Sprint 95: pagina di ricerca delle offerte (parole chiave e filtri con
+  // "Search", nessun campo da candidato): non è un modulo di candidatura.
+  const describe = (el) => [el.name, el.id, el.placeholder, el.getAttribute('aria-label'), el.labels && el.labels[0] ? el.labels[0].innerText : ''].join(' ')
+  const searchField = Array.from(document.querySelectorAll('input')).some(
+    (el) => visible(el) && ((el.type || '').toLowerCase() === 'search' || /search|keyword|suchbegriff|stichwort|recherche|mots?[- ]?cl|parole chiave/i.test(describe(el))),
+  )
+  const applicantField = fields.some(
+    (el) => ['email', 'tel', 'file'].includes((el.type || '').toLowerCase()) || /first.?name|last.?name|given.?name|family.?name|vorname|nachname|pr[ée]nom|e-?mail|phone|telefon|cognome/i.test(describe(el)),
+  )
+  const searchButton = Array.from(document.querySelectorAll('button, input[type="submit"], [role="button"]')).some(
+    (el) => visible(el) && /^(search|search jobs|find jobs|suchen|jobs suchen|stellen suchen|rechercher|cerca|cerca offerte)$/i.test(clean(el.innerText || el.value || '', 40)),
+  )
   // Sprint 93: versioni linguistiche dichiarate (hreflang) e selettore di
   // lingua (link "Deutsch", "Français", "FR"…): i percorsi possono essere
   // tradotti, quindi non si indovinano.
@@ -65,6 +77,7 @@
     files: document.querySelectorAll('input[type="file"]').length,
     password: Array.from(document.querySelectorAll('input[type="password"]')).some(visible),
     captcha: visibleCaptcha,
+    search_page: searchField && searchButton && !applicantField,
     iframes,
     alternates,
   }

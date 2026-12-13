@@ -34,6 +34,8 @@ HONEYPOT_RE = re.compile(r"sans domaine|leave (this )?(field )?blank|honeypot|do
 SENSITIVE_RE = re.compile(r"gender|ethnic|race\b|disabilit|veteran|genere|etnia|disabil|geschlecht|behinderung|sexe|handicap|categori[ae] protett|protected categor", re.I)
 # Sprint 95: "posting_closed", annuncio non più disponibile.
 HANDOFF_REASONS = ["login_required", "captcha", "assessment", "unsupported", "easy_apply", "posting_closed"]
+# Sprint 95 (R10): attesa prima di rileggere una pagina di verifica.
+CHALLENGE_WAIT_MS = 8000
 
 SYSTEM_PROMPT = """Sei l'agente che compila un modulo di candidatura per conto di un utente, sul sito dell'azienda, con gli strumenti a disposizione. Lavori con i soli dati del PACCHETTO CANDIDATURA.
 
@@ -528,6 +530,22 @@ class Agent:
         return (f"Il sistema ha scritto il codice dell'utente nel campo [{target['id']}]. "
                 "Ora premi il pulsante che conferma il codice o continua con il modulo."), None, False
 
+    def _challenge(self):
+        """Pagina di verifica anti-robot: si aspetta come un browser normale
+        (le verifiche automatiche passano da sole) e si rilegge una volta.
+        "" se non c'è, "passed" se è passata, altrimenti il motivo."""
+        from .link_finder import block_reason
+
+        if not hasattr(self.session, "page") or not block_reason(self.session):
+            return ""
+        self.session.page.wait_for_timeout(CHALLENGE_WAIT_MS)
+        self.session.settle(timeout_ms=5000)
+        reason = block_reason(self.session)
+        if reason:
+            return reason
+        self.refresh()
+        return "passed"
+
     def _execute_sign_in(self, args):
         username_field = _find(self.snapshot, args.get("username_field_id", ""))
         button = _find(self.snapshot, args.get("button_id", ""), "buttons")
@@ -567,6 +585,15 @@ class Agent:
             return format_snapshot(self.refresh()), None, False
         if name == "handoff":
             reason = args.get("reason") if args.get("reason") in HANDOFF_REASONS else "unsupported"
+            if reason in ("unsupported", "captcha"):
+                # Sprint 95 (R10): una pagina di verifica anti-robot (es.
+                # "Just a moment…") non è un modulo vuoto: il sito blocca.
+                challenge = self._challenge()
+                if challenge == "passed":
+                    return ("La verifica automatica del sito è passata da sola: ecco la pagina nuova.\n"
+                            + format_snapshot(self.snapshot)), None, True
+                if challenge:
+                    return "ok", Outcome("handoff", reason="site_blocked", note=challenge[:300]), False
             if reason == "unsupported":
                 # Sprint 93 (A36f): "Modulo non compilabile" solo senza modulo;
                 # i campi obbligatori senza dato diventano domande.
