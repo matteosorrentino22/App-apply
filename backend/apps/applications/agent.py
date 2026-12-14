@@ -12,6 +12,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from decimal import Decimal
+from urllib.parse import parse_qsl, urlsplit
 
 from django.conf import settings
 
@@ -315,6 +316,20 @@ def format_snapshot(snapshot, with_text=True):
 
 def _find(snapshot, element_id, collection="fields"):
     return next((item for item in snapshot[collection] if item["id"] == element_id), None)
+
+
+# Parametri dell'indirizzo che identificano l'offerta (jobId, jobSeqNo, req…).
+JOB_PARAM_RE = re.compile(r"job|req|posting|vacanc|position|stelle|offer|seq", re.I)
+
+
+def same_page(expected, current):
+    """Stesso host, stesso percorso e stessi parametri dell'offerta."""
+    a, b = urlsplit(expected or ""), urlsplit(current or "")
+    if (a.hostname or "").lower() != (b.hostname or "").lower() or a.path.rstrip("/") != b.path.rstrip("/"):
+        return False
+    job_a = {k: v for k, v in parse_qsl(a.query) if JOB_PARAM_RE.search(k)}
+    job_b = {k: v for k, v in parse_qsl(b.query) if JOB_PARAM_RE.search(k)}
+    return job_a == job_b
 
 
 def _find_key(snapshot, key, collection="fields"):
@@ -717,7 +732,10 @@ class Agent:
             empty += empty_files[self._uploads_shown(current):]
             if empty:
                 return "Errore: restano campi obbligatori vuoti: " + " | ".join(empty[:10]), None, True
-            return "ok", Outcome("ready", submit_button={"key": button["key"], "label": button["label"]}), False
+            # Sprint 95 (R15): la pagina (e l'offerta) dove il modulo è pronto:
+            # il clic finale si fa solo lì.
+            return "ok", Outcome("ready", submit_button={"key": button["key"], "label": button["label"],
+                                                         "url": (snapshot["url"] or "")[:2000]}), False
         if name == "sign_in":
             return self._execute_sign_in(args)
         if name == "click":
@@ -955,6 +973,12 @@ def click_submit(session, agent, submit_button):
     agent.refresh()
     button = _find_key(agent.snapshot, submit_button.get("key", ""), "buttons")
     if button is None:
+        return "mismatch", [], b""
+    if submit_button.get("url") and not same_page(submit_button["url"], agent.snapshot["url"]):
+        # Sprint 95 (R15): la ricompilazione è arrivata a un'altra pagina o a
+        # un'altra offerta (es. un risultato di ricerca in un altro ordine):
+        # nessun clic, si ricompila.
+        logger.info("Clic di invio non fatto: pagina diversa da quella della compilazione")
         return "mismatch", [], b""
     # Sprint 95: un banner dei cookie comparso durante la compilazione può
     # coprire il pulsante: si chiude prima del clic.

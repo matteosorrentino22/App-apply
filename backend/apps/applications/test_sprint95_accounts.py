@@ -173,6 +173,33 @@ class PortalSignInTests(TransactionTestCase):
             self.assertIn("INVIO", text)
             self.assertEqual(session.page.evaluate("window.__profileSaves || 0"), 1)
 
+    def test_final_click_only_on_the_page_and_job_where_the_form_was_ready(self):
+        # Caso reale (R15): per tornare alla candidatura l'agente era passato
+        # dai risultati di una ricerca ("Apply now" numero 5). Se all'invio
+        # la ricompilazione arriva a un'altra offerta, nessun clic.
+        credentials.save(self.user, "127.0.0.1", EMAIL, PASSWORD)
+        url = self.url.replace("sprint95_login.html", "sprint95_review_link.html")
+        with FormSession(url + "?jobId=1") as session:
+            session.open()
+            agent = Agent(session, _package(), user_id=self.user.pk)
+            self.assertFalse(self._sign_in(session, agent)[2])
+            agent._execute("click", {"element_id": next(b for b in agent.snapshot["buttons"] if b["label"] == "Apply")["id"]})
+            final = next(b for b in agent.snapshot["buttons"] if b["label"] == "Apply")
+            _text, outcome, error = agent._execute("ready_to_submit", {"submit_button_id": final["id"]})
+            self.assertFalse(error)
+            self.assertIn("jobId=1", outcome.submit_button["url"])
+            plan = list(agent.state.plan)
+        with FormSession(url + "?jobId=2") as session:
+            session.open()
+            result, _errors, _shot = submit(session, _package(), plan, outcome.submit_button, user_id=self.user.pk)
+            self.assertEqual(result, "mismatch")
+            self.assertEqual(session.page.evaluate("window.__sent || 0"), 0)
+        with FormSession(url + "?jobId=1&utm=x") as session:
+            session.open()
+            result, _errors, _shot = submit(session, _package(), plan, outcome.submit_button, user_id=self.user.pk)
+            self.assertEqual(result, "submitted")
+            self.assertEqual(session.page.evaluate("window.__sent || 0"), 1)
+
     def test_saved_sign_in_is_typed_by_the_system_and_never_reaches_the_model(self):
         credential = credentials.save(self.user, "127.0.0.1", EMAIL, PASSWORD)
         self.assertNotIn(PASSWORD, credential.password)
