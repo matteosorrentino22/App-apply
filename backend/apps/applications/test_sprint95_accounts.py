@@ -121,21 +121,57 @@ class PortalSignInTests(TransactionTestCase):
             self.assertNotIn("PAGINA DI REVISIONE E INVIO", text)
             country = next(f for f in agent.snapshot["fields"] if f["label"].startswith("Country"))
             self.assertFalse(agent._execute("select_option", {"field_id": country["id"], "option": "Switzerland", "source": "profile"})[2])
-            save = next(b for b in agent.snapshot["buttons"] if b["label"] == "Save")
+            # Caso reale (R14): il profilo si salva con "Submit". Non è l'invio:
+            # la pagina d'invio è il riepilogo già visto, qui ready_to_submit no.
+            self.assertIn("MODIFICA DAL RIEPILOGO", agent._execute("read_page", {})[0])
+            save = next(b for b in agent.snapshot["buttons"] if b["label"] == "Submit")
+            text, outcome, error = agent._execute("ready_to_submit", {"submit_button_id": save["id"]})
+            self.assertTrue(error)
+            self.assertIsNone(outcome)
             text, _outcome, error = agent._execute("click", {"element_id": save["id"]})
             self.assertFalse(error, text)
+            self.assertEqual(session.page.evaluate("window.__profileSaves || 0"), 1)
+            self.assertEqual(session.page.evaluate("window.__sent || 0"), 0)
+            back = next(b for b in agent.snapshot["buttons"] if b["label"] == "Back to application")
+            self.assertFalse(agent._execute("click", {"element_id": back["id"]})[2])
+            opener = next(b for b in agent.snapshot["buttons"] if b["label"] == "Apply")
+            text = agent._execute("click", {"element_id": opener["id"]})[0]
             self.assertIn("Country: Switzerland", text)
             final = next(b for b in agent.snapshot["buttons"] if b["label"] == "Apply")
             text, outcome, error = agent._execute("ready_to_submit", {"submit_button_id": final["id"]})
             self.assertFalse(error, text)
             plan = list(agent.state.plan)
-        self.assertEqual([entry["op"] for entry in plan], ["sign_in", "click", "click", "select", "click"])
+        self.assertEqual([entry["op"] for entry in plan], ["sign_in", "click", "click", "select", "click", "click", "click"])
         with FormSession(url) as session:
             session.open()
             result, _errors, _shot = submit(session, _package(), plan, outcome.submit_button, user_id=self.user.pk)
             self.assertEqual(result, "submitted")
             self.assertEqual(session.page.evaluate("window.__sent || 0"), 1)
+            self.assertEqual(session.page.evaluate("window.__profileSaves || 0"), 1)
             self.assertEqual(session.page.evaluate("window.__country"), "Switzerland")
+
+    def test_after_saving_the_profile_a_real_submit_is_protected_again(self):
+        # R14: la modifica vale per un solo salvataggio; dopo, un "Submit"
+        # di un modulo è di nuovo l'invio (mai premuto dall'agente).
+        credentials.save(self.user, "127.0.0.1", EMAIL, PASSWORD)
+        url = self.url.replace("sprint95_login.html", "sprint95_review_link.html")
+        with FormSession(url) as session:
+            session.open()
+            agent = Agent(session, _package(), user_id=self.user.pk)
+            self.assertFalse(self._sign_in(session, agent)[2])
+            agent._execute("click", {"element_id": next(b for b in agent.snapshot["buttons"] if b["label"] == "Apply")["id"]})
+            agent._execute("click", {"element_id": next(b for b in agent.snapshot["buttons"] if b["label"] == "Edit profile")["id"]})
+            save = next(b for b in agent.snapshot["buttons"] if b["label"] == "Submit")
+            self.assertFalse(agent._execute("click", {"element_id": save["id"]})[2])
+            self.assertFalse(agent.state.editing)
+            # Stessa pagina del profilo riaperta senza passare dal riepilogo.
+            session.page.evaluate("profilePage()")
+            agent.refresh()
+            save = next(b for b in agent.snapshot["buttons"] if b["label"] == "Submit")
+            text, _outcome, error = agent._execute("click", {"element_id": save["id"]})
+            self.assertTrue(error)
+            self.assertIn("INVIO", text)
+            self.assertEqual(session.page.evaluate("window.__profileSaves || 0"), 1)
 
     def test_saved_sign_in_is_typed_by_the_system_and_never_reaches_the_model(self):
         credential = credentials.save(self.user, "127.0.0.1", EMAIL, PASSWORD)

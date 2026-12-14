@@ -7,7 +7,9 @@
        pagina "Application Review and Submit", dove l'invio è un altro link
        "Apply". Con ?direct dopo l'accesso si va subito al riepilogo (il
        portale ricorda la candidatura). Il riepilogo mostra il profilo salvato
-       sul portale (paese "Italy"), che si corregge con "Edit profile" (R13).
+       sul portale (paese "Italy"), che si corregge con "Edit profile" (R13):
+       il modulo del profilo si salva con "Submit" e poi si torna alla
+       candidatura con "Back to application" (R14, come il portale reale).
        Credenziali finte, valide solo qui. -->
   <header id="who"></header>
   <main id="main">
@@ -51,12 +53,15 @@
       document.title = 'My profile | Careers'
       main.innerHTML = '<h1>My profile</h1><form id="profile"><label for="country">Country of residence*</label>' +
         '<select id="country" required><option value="">Select</option><option>Italy</option><option>Switzerland</option></select>' +
-        '<button type="submit">Save</button></form>'
+        '<button type="submit">Submit</button> <a href="#cancel-edit" id="cancel-edit">Cancel</a></form>'
       document.getElementById('country').value = country
       document.getElementById('profile').addEventListener('submit', (event) => {
         event.preventDefault()
         country = document.getElementById('country').value
-        reviewPage()
+        window.__profileSaves = (window.__profileSaves || 0) + 1
+        document.title = 'My profile | Careers'
+        main.innerHTML = '<h1>My profile</h1><p>Your profile has been updated.</p>' + link('back-app', 'Back to application')
+        document.getElementById('back-app').addEventListener('click', (e) => { e.preventDefault(); confirmPage() })
       })
     }
     document.getElementById('create').addEventListener('click', () => { window.__created = (window.__created || 0) + 1 })

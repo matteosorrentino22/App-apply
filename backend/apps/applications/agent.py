@@ -50,6 +50,8 @@ FINAL_LABEL_RE = re.compile(
 )
 # Mai un invio: i pulsanti che mandano un codice di verifica (schema OTP).
 NOT_FINAL_RE = re.compile(r"\b(code|otp|pin|verif\w*|codice|bestätigung\w*)\b", re.I)
+# Sprint 95 (R14): link o pulsante di modifica dalla pagina di revisione e invio.
+EDIT_RE = re.compile(r"\b(edit|modify|change|update|correct|modifica|cambia|bearbeiten|ändern|modifier)\b", re.I)
 
 
 def submit_page(snapshot):
@@ -60,6 +62,10 @@ def submit_page(snapshot):
 def final_control(snapshot, button):
     """Il pulsante (o link) che invia: segnato dalla pagina, oppure con un
     testo da invio in una pagina di revisione e invio (R12)."""
+    if snapshot.get("editing"):
+        # Sprint 95 (R14): nella modifica partita dal riepilogo il pulsante del
+        # modulo salva le modifiche (anche se si chiama "Submit"): non invia.
+        return False
     label = button.get("label") or ""
     return bool(button.get("submit_like") or (FINAL_LABEL_RE.search(label) and not NOT_FINAL_RE.search(label) and submit_page(snapshot)))
 
@@ -94,7 +100,7 @@ COME LAVORI
 - Ogni campo e pulsante ha un id tra parentesi quadre: usa solo quegli id. Per select e radio scegli una delle opzioni elencate, scritta esattamente. Il CV va caricato con upload_file (document "cv") nel campo per il curriculum; la cover letter solo se c'è un campo apposito.
 - Puoi chiamare più strumenti nello stesso turno sulla stessa pagina. Dopo un clic su "Avanti" ricevi la pagina nuova. Se compaiono errori di validazione, correggili.
 - Molti portali riempiono da soli dei campi leggendo il CV caricato (esperienze, date, studi): controllali con il pacchetto e correggi i valori diversi, per esempio le date di inizio e di fine, nel formato del campo (es. MM/AAAA).
-- Nella pagina di revisione e invio i dati mostrati vengono spesso dal profilo dell'utente salvato sul portale, anche vecchio: confrontali con il pacchetto e, se sono diversi (paese e città di residenza, ruolo e azienda attuali, permesso di lavoro, studi), correggili con il link o pulsante di modifica ("Edit profile", "Edit", "Modifica", "Bearbeiten"), salva e torna al riepilogo. I dati che il pacchetto non ha restano come sono. Solo dopo chiama ready_to_submit.
+- Nella pagina di revisione e invio i dati mostrati vengono spesso dal profilo dell'utente salvato sul portale, anche vecchio: confrontali con il pacchetto e, se sono diversi (paese e città di residenza, ruolo e azienda attuali, permesso di lavoro, studi), correggili con il link o pulsante di modifica ("Edit profile", "Edit", "Modifica", "Bearbeiten"), salva con il pulsante segnato SALVA LE MODIFICHE (anche se si chiama "Submit": salva il profilo, non invia) e torna alla pagina di revisione e invio (se il sito non ti riporta lì, usa i link per tornare alla candidatura, es. "Back", il titolo dell'offerta, "Apply"). I dati che il pacchetto non ha restano come sono. Solo dopo chiama ready_to_submit.
 - Se la pagina è la descrizione dell'offerta, premi il pulsante o link che apre il modulo ("Apply", "Candidati").
 - Se la pagina dice che l'annuncio non è più disponibile (chiuso, scaduto, posizione già coperta, "no longer accepting applications"): handoff con posting_closed.
 - CODICE DI VERIFICA: se il sito manda un codice (email o SMS) da inserire, premi una sola volta il pulsante che lo manda (se serve), poi chiama ask_user con una sola domanda kind "code" e field_id del campo del codice. Il sistema lo chiede all'utente e lo scrive lui nel campo: tu non lo vedi. Non premere mai di nuovo il pulsante che manda il codice.
@@ -254,6 +260,10 @@ class RunState:
     live: bool = False
     # Sprint 95 (strada A): un solo tentativo di accesso per compilazione.
     signed_in: bool = False
+    # Sprint 95 (R14): modifica dei dati partita dalla pagina di revisione e
+    # invio; pagina di revisione e invio già vista (l'invio è solo lì).
+    editing: bool = False
+    review_seen: bool = False
 
 
 def format_snapshot(snapshot, with_text=True):
@@ -284,9 +294,14 @@ def format_snapshot(snapshot, with_text=True):
         lines.append("(nessun campo)")
     lines.append("PULSANTI:")
     final_page = submit_page(snapshot)
+    if snapshot.get("editing"):
+        lines.append("MODIFICA DAL RIEPILOGO: correggi i dati, salva con il pulsante segnato SALVA LE MODIFICHE e torna alla "
+                     "pagina di revisione e invio (ready_to_submit solo lì).")
     for b in snapshot["buttons"]:
         final = final_control(snapshot, b)
-        mark = " (APRE IL MODULO)" if final and b.get("entry_like") and not final_page else " (INVIO)" if final else ""
+        saves = snapshot.get("editing") and b.get("submit_like")
+        mark = (" (SALVA LE MODIFICHE)" if saves else " (APRE IL MODULO)" if final and b.get("entry_like") and not final_page
+                else " (INVIO)" if final else "")
         lines.append(f"[{b['id']}] {b['kind']} \"{b['label']}\"" + mark)
     if with_text and snapshot["text"]:
         if final_page:
@@ -344,6 +359,10 @@ class Agent:
 
     def refresh(self):
         self.snapshot = self._masked(self.session.snapshot())
+        if submit_page(self.snapshot):
+            self.state.review_seen = True
+            self.state.editing = False
+        self.snapshot["editing"] = self.state.editing
         self._remember_fields()
         return self.snapshot
 
@@ -673,6 +692,11 @@ class Agent:
                 return "Errore: nessuna domanda.", None, True
             return self._needs_input(questions)
         if name == "ready_to_submit":
+            if self.state.editing or (self.state.review_seen and not submit_page(snapshot)):
+                # Sprint 95 (R14): l'invio è nella pagina di revisione e invio
+                # già vista, mai nella pagina di modifica del profilo.
+                return ("Errore: questa non è la pagina d'invio. Se stai modificando dei dati salva con il pulsante del modulo "
+                        "(click) e torna alla pagina di revisione e invio: ready_to_submit solo lì."), None, True
             button = _find(snapshot, args.get("submit_button_id", ""), "buttons")
             # Sprint 95 (R12): un link è ammesso solo come invio di una pagina
             # di revisione e invio (alcuni portali inviano con un link "Apply").
@@ -702,11 +726,18 @@ class Agent:
                 return "Errore: pulsante non trovato. Usa read_page.", None, True
             if final_control(snapshot, button) and not self._entry_allowed(button):
                 return "Errore: questo è il pulsante INVIO. Non premerlo: chiama ready_to_submit.", None, True
+            saves = bool(snapshot.get("editing") and button["submit_like"])
+            if submit_page(snapshot) and EDIT_RE.search(button["label"] or ""):
+                self.state.editing = True
             before = snapshot
             try:
                 self.session.click(button["id"])
             except ClickBlocked:
                 return "Errore: un altro elemento della pagina copre il pulsante, che non è stato premuto.", None, True
+            if saves:
+                # Un solo salvataggio per modifica: le pagine dopo tornano
+                # normali (un vero "Submit" resta protetto).
+                self.state.editing = False
             after = self.refresh()
             self._record({"op": "click", "key": button["key"], "label": button["label"]})
             if _page_changed(before, after):
