@@ -39,6 +39,7 @@ from django.conf import settings
 from apps.common import ai
 
 from .browser import FormBlocked, FormSession, ats_name, request_allowed
+from .netguard import registrable_domain
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +108,12 @@ def block_reason(session):
     short = len(" ".join(text.split())) < SHORT_PAGE
     if marker or widget or CHALLENGE_TITLE_RE.search(title) or (short and CHALLENGE_TEXT_RE.search(text)):
         return f"pagina di verifica (HTTP {status})" if status else "pagina di verifica"
+    # Sprint 95 (R11): documento normale ma pagina vuota perché il CDN ha
+    # risposto con una verifica alle richieste di dati dello stesso sito.
+    site = registrable_domain((urlsplit(page.url or "").hostname or "").lower())
+    challenged = [code for code, host in getattr(session, "challenged", None) or [] if site and registrable_domain(host) == site]
+    if short and challenged:
+        return f"pagina di verifica sulle richieste del sito (HTTP {challenged[-1]})"
     if status == 429:
         return "HTTP 429"
     if status in (403, 429) and short and DENIED_RE.search(f"{title} {text}"):

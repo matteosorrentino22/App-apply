@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title></title></head>
+<body>
+  <!-- Pagina finta per i test dello Sprint 95 (R11): portale a pagina singola
+       che disegna il modulo con i dati di una richiesta. Senza ?ok la
+       richiesta riceve dal "CDN" una verifica anti-robot (429 con
+       cf-mitigated: challenge) e la pagina resta vuota, come nel caso reale. -->
+  <div id="root"></div>
+  <script>
+    const ok = location.search.includes('ok')
+    fetch(ok ? '/parse' : '/cdn-challenged/jobs')
+      .then((response) => {
+        if (!response.ok) throw new Error('blocked')
+        document.title = 'Apply'
+        document.getElementById('root').innerHTML =
+          '<form><label for="n">Full name*</label><input id="n" required>' +
+          '<label for="e">Email*</label><input id="e" type="email" required>' +
+          '<label for="p">Phone</label><input id="p" type="tel">' +
+          '<button type="submit">Submit</button></form>'
+      })
+      .catch(() => {})
+  </script>
+</body>
+</html>

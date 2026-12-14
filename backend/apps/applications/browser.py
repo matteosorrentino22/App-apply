@@ -259,6 +259,9 @@ class FormSession:
         self.writes = []
         self.fetch_error = ""
         self.consent_closed = []
+        # Sprint 95 (R11): risposte marcate dal CDN come verifica anti-robot
+        # (`cf-mitigated: challenge`) per i dati della pagina: (stato, host).
+        self.challenged = []
         self._playwright = None
         self._browser = None
         self.page = None
@@ -305,7 +308,19 @@ class FormSession:
         self.page.on("request", lambda request: self._inflight.add(request))
         self.page.on("requestfinished", lambda request: self._inflight.discard(request))
         self.page.on("requestfailed", lambda request: self._inflight.discard(request))
+        # Sprint 95 (R11): un portale a pagina singola resta vuoto se il CDN
+        # risponde con una verifica alle sue richieste di dati (documento 200).
+        self.page.on("response", self._on_response)
         return self
+
+    def _on_response(self, response):
+        try:
+            if response.headers.get("cf-mitigated") == "challenge" and response.request.resource_type in (
+                "document", "fetch", "xhr",
+            ):
+                self.challenged.append((response.status, (urlsplit(response.url).hostname or "").lower()))
+        except Exception:
+            pass
 
     def __exit__(self, *exc):
         try:
@@ -483,6 +498,7 @@ class FormSession:
     # -- navigazione -----------------------------------------------------
     def goto(self, url, timeout_ms=None, settle_ms=5000):
         self.fetch_error = ""
+        self.challenged = []
         try:
             self.page.goto(url, wait_until="domcontentloaded", **({"timeout": timeout_ms} if timeout_ms else {}))
         except Exception as exc:

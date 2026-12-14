@@ -34,6 +34,23 @@ Reason = JobApplication.Reason
 FORMS = str(Path(__file__).with_name("test_forms"))
 
 
+class _CdnHandler(_QuietHandler):
+    def do_GET(self):
+        if self.path.startswith("/cdn-challenged"):
+            # Come un CDN che risponde con la verifica anti-robot alle
+            # richieste di dati della pagina (R11).
+            try:
+                self.send_response(429)
+                self.send_header("cf-mitigated", "challenge")
+                self.send_header("Content-Type", "text/html")
+                self.end_headers()
+                self.wfile.write(b"<title>Just a moment...</title>")
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
+        super().do_GET()
+
+
 def _package(cv=None):
     return SimpleNamespace(language="english", cv=cv, cover_letter=None, answered=frozenset(), text="")
 
@@ -43,7 +60,7 @@ class FakeFormsTests(TestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), partial(_QuietHandler, directory=FORMS))
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), partial(_CdnHandler, directory=FORMS))
         cls.base = f"http://127.0.0.1:{cls.server.server_address[1]}"
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
 
@@ -346,6 +363,32 @@ class FakeFormsTests(TestCase):
             self.assertTrue(error)
             self.assertIsNone(outcome)
             self.assertIn("Full name", text)
+
+    def test_empty_page_with_challenged_data_requests_is_a_block(self):
+        # Caso reale (R11): portale a pagina singola con il documento normale
+        # (200) ma le richieste di dati bloccate dal CDN con una verifica
+        # (429, cf-mitigated: challenge): pagina vuota, passata a mano come
+        # "modulo vuoto". È un blocco del sito, nella compilazione e nel
+        # controllo del link; con i dati che arrivano il modulo si vede.
+        from . import agent as agent_module
+        from . import link_finder
+        from .test_sprint93 import _find
+
+        with patch.object(agent_module, "CHALLENGE_WAIT_MS", 200), FormSession(f"{self.base}/sprint95_spa.html") as session:
+            session.open()
+            self.assertTrue(session.challenged)
+            agent = Agent(session, _package())
+            agent.refresh()
+            _text, outcome, error = agent._execute("handoff", {"reason": "unsupported", "note": "pagina vuota"})
+        self.assertFalse(error)
+        self.assertEqual(outcome.reason, "site_blocked")
+        self.assertIn("richieste del sito", outcome.note)
+        with self.settings(LINK_PAGE_PAUSE_SECONDS=0), patch.object(link_finder, "RETRY_MIN_SECONDS", 0), \
+                patch.object(link_finder, "RETRY_MAX_SECONDS", 0):
+            result, _searches, _finder = _find(user_url=f"{self.base}/sprint95_spa.html")
+            self.assertEqual(result.outcome, "blocked")
+            result, _searches, _finder = _find(user_url=f"{self.base}/sprint95_spa.html?ok")
+            self.assertEqual(result.outcome, "form")
 
     def test_pasted_job_search_page_is_not_a_form(self):
         # Caso reale (R10): il link incollato era la ricerca delle offerte del
