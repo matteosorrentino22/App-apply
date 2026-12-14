@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Login | Careers</title></head>
+<body>
+  <!-- Portale finto per i test dello Sprint 95 (R12): accesso con email e
+       password, poi una pagina con il link "Apply" che apre il riepilogo e la
+       pagina "Application Review and Submit", dove l'invio è un altro link
+       "Apply". Con ?direct dopo l'accesso si va subito al riepilogo (il
+       portale ricorda la candidatura). Credenziali finte, valide solo qui. -->
+  <header id="who"></header>
+  <main id="main">
+    <h1>Start your application here</h1>
+    <form id="signin">
+      <label for="email">Email address</label>
+      <input type="email" id="email" name="email" required>
+      <label for="password">Password</label>
+      <input type="password" id="password" name="password" required>
+      <p id="error" role="alert"></p>
+      <button type="submit">Sign In</button>
+    </form>
+    <a href="#create" id="create">Create profile</a>
+  </main>
+  <script>
+    window.__logins = 0
+    const main = document.getElementById('main')
+    const link = (id, label) => `<a href="#${id}" id="${id}">${label}</a> `
+    function confirmPage () {
+      document.title = 'Confirm application | Careers'
+      main.innerHTML = '<h1>Senior Consultant</h1><p>Thank you for your interest. Since you have already given your personal information, the application process will be simpler.</p>' +
+        link('to-review', 'Apply') + link('profile', 'My profile') + link('back', 'Back')
+      document.getElementById('to-review').addEventListener('click', (event) => { event.preventDefault(); reviewPage() })
+    }
+    function reviewPage () {
+      document.title = 'Application Review and Submit | Careers'
+      main.innerHTML = '<h1>Senior Consultant</h1><p>Please review the information below to ensure it is accurate and complete. Once you have reviewed, please select Submit to finalise your application.</p>' +
+        '<h2>Basic information</h2><p>First name Maria Last name Rossi</p>' +
+        link('send', 'Apply') + link('cancel', 'Cancel') + link('edit', 'Edit profile')
+      document.getElementById('send').addEventListener('click', (event) => {
+        event.preventDefault()
+        window.__sent = (window.__sent || 0) + 1
+        document.title = 'Application submitted | Careers'
+        main.innerHTML = '<h1>Thank you, your application has been submitted</h1>'
+      })
+    }
+    document.getElementById('create').addEventListener('click', () => { window.__created = (window.__created || 0) + 1 })
+    document.getElementById('signin').addEventListener('submit', (event) => {
+      event.preventDefault()
+      window.__logins += 1
+      const email = document.getElementById('email').value
+      const password = document.getElementById('password').value
+      setTimeout(() => {
+        if (email === 'maria@example.com' && password === 'S3cret pass!') {
+          document.getElementById('who').textContent = 'Signed in as ' + email
+          if (location.search.includes('direct')) reviewPage(); else confirmPage()
+        } else {
+          document.getElementById('error').textContent = 'Invalid email or password.'
+        }
+      }, 300)
+    })
+  </script>
+</body>
+</html>

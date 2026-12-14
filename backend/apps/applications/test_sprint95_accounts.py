@@ -60,6 +60,46 @@ class PortalSignInTests(TransactionTestCase):
         button = next(b for b in snapshot["buttons"] if b["label"] == "Sign In")
         return agent._execute("sign_in", {"username_field_id": email["id"], "button_id": button["id"]})
 
+    def test_apply_link_on_the_review_page_is_the_submit_and_never_clicked_by_the_agent(self):
+        # Caso reale (R12): dopo l'accesso il portale mostra il link "Apply"
+        # (apre il riepilogo) e poi "Application Review and Submit", dove
+        # l'invio è un altro link "Apply". L'agente non lo può premere: lo
+        # preme solo il backend dopo la conferma, una volta.
+        credentials.save(self.user, "127.0.0.1", EMAIL, PASSWORD)
+        url = self.url.replace("sprint95_login.html", "sprint95_review_link.html")
+        with FormSession(url) as session:
+            session.open()
+            agent = Agent(session, _package(), user_id=self.user.pk)
+            self.assertFalse(self._sign_in(session, agent)[2])
+            opener = next(b for b in agent.snapshot["buttons"] if b["label"] == "Apply")
+            text, _outcome, error = agent._execute("click", {"element_id": opener["id"]})
+            self.assertFalse(error, text)
+            self.assertIn("Application Review and Submit", text)
+            self.assertIn('"Apply" (INVIO)', text)
+            final = next(b for b in agent.snapshot["buttons"] if b["label"] == "Apply")
+            text, _outcome, error = agent._execute("click", {"element_id": final["id"]})
+            self.assertTrue(error)
+            self.assertIn("INVIO", text)
+            self.assertEqual(session.page.evaluate("window.__sent || 0"), 0)
+            edit = next(b for b in agent.snapshot["buttons"] if b["label"] == "Edit profile")
+            self.assertNotIn("INVIO", agent._execute("read_page", {})[0].split(f"[{edit['id']}]")[1].split("\n")[0])
+            text, outcome, error = agent._execute("ready_to_submit", {"submit_button_id": final["id"]})
+            self.assertFalse(error, text)
+            self.assertEqual(outcome.kind, "ready")
+            plan = list(agent.state.plan)
+        with FormSession(url) as session:
+            session.open()
+            result, _errors, _shot = submit(session, _package(), plan, outcome.submit_button, user_id=self.user.pk)
+            self.assertEqual(result, "submitted")
+            self.assertEqual(session.page.evaluate("window.__sent || 0"), 1)
+        # Portale che dopo l'accesso va subito al riepilogo: il clic "Apply"
+        # del piano non si ripete sulla pagina d'invio (nessun invio).
+        with FormSession(url + "?direct") as session:
+            session.open()
+            result, _errors, _shot = submit(session, _package(), plan, outcome.submit_button, user_id=self.user.pk)
+            self.assertEqual(result, "mismatch")
+            self.assertEqual(session.page.evaluate("window.__sent || 0"), 0)
+
     def test_saved_sign_in_is_typed_by_the_system_and_never_reaches_the_model(self):
         credential = credentials.save(self.user, "127.0.0.1", EMAIL, PASSWORD)
         self.assertNotIn(PASSWORD, credential.password)

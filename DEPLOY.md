@@ -324,6 +324,8 @@ La chiave **non si cambia**: con una chiave nuova gli accessi salvati non si leg
 
 **R11** — come R3: solo `browser.py` e `link_finder.py` (verifica del CDN sulle richieste di dati della pagina).
 
+**R12** — come R3: solo `agent.py` (pagina di revisione e invio con un link d'invio).
+
 1. **Backup** del database (§6) e coerenza dello stack (§4.3); nessuna raccolta, ricerca del modulo o candidatura in corso.
 2. **Build** come §4.16 punto 3 (`web worker worker-apply beat`, poi `frontend-build`), **avvio** come §4.16 punto 4.
 3. **Verifiche:** coerenza dello stack; `0006` applicata; Admin → Form link searches con la colonna e il filtro "certificate" e il riepilogo dei certificati; lista Candidature con "Aggiorna" e la riga "Aggiornata alle …". Prima ricerca reale solo da un account Executive di prova del committente.

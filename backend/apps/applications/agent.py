@@ -31,6 +31,39 @@ SOURCES = ["answers", "profile", "cv", "cover_letter", "user", "chosen"]
 # Campi trappola per i robot e dati sensibili (Sprint 93): i primi non
 # diventano domande, i secondi restano un handoff (consenso separato).
 HONEYPOT_RE = re.compile(r"sans domaine|leave (this )?(field )?blank|honeypot|do not fill|non compilare|nicht ausfüllen", re.I)
+# Sprint 95 (R12): pagina finale di revisione e invio (es. "Application
+# Review and Submit", "select Submit to finalise"). Lì un pulsante o un link
+# con un testo da invio ("Apply", "Submit") è l'invio, mai l'ingresso al modulo.
+SUBMIT_PAGE_HEAD_RE = re.compile(
+    r"\breview (and|&) submit\b|\breview your application\b|\bapplication review\b|(über)?prüfen und (absenden|abschicken)|"
+    r"vérifier et (soumettre|envoyer)|rivedi e invia",
+    re.I,
+)
+SUBMIT_PAGE_TEXT_RE = re.compile(
+    r"\breview (and|&) submit\b|(select|click|press|choose) [\"'“”‘’]?(submit|apply|send)[\"'“”‘’]? to (finali[sz]e|complete|submit)|"
+    r"\bfinali[sz]e (your|the) application\b|(über)?prüfen und (absenden|abschicken)",
+    re.I,
+)
+FINAL_LABEL_RE = re.compile(
+    r"\b(submit|send|apply|finish|confirm|invia|inviare|conferma|candidati|absenden|abschicken|bewerben|senden|envoyer|soumettre|postuler|enviar|postular)\b",
+    re.I,
+)
+# Mai un invio: i pulsanti che mandano un codice di verifica (schema OTP).
+NOT_FINAL_RE = re.compile(r"\b(code|otp|pin|verif\w*|codice|bestätigung\w*)\b", re.I)
+
+
+def submit_page(snapshot):
+    head = " ".join([snapshot.get("title") or "", *(snapshot.get("headings") or [])])
+    return bool(SUBMIT_PAGE_HEAD_RE.search(head) or SUBMIT_PAGE_TEXT_RE.search((snapshot.get("text") or "")[:1500]))
+
+
+def final_control(snapshot, button):
+    """Il pulsante (o link) che invia: segnato dalla pagina, oppure con un
+    testo da invio in una pagina di revisione e invio (R12)."""
+    label = button.get("label") or ""
+    return bool(button.get("submit_like") or (FINAL_LABEL_RE.search(label) and not NOT_FINAL_RE.search(label) and submit_page(snapshot)))
+
+
 SENSITIVE_RE = re.compile(r"gender|ethnic|race\b|disabilit|veteran|genere|etnia|disabil|geschlecht|behinderung|sexe|handicap|categori[ae] protett|protected categor", re.I)
 # Sprint 95: "posting_closed", annuncio non più disponibile.
 HANDOFF_REASONS = ["login_required", "captcha", "assessment", "unsupported", "easy_apply", "posting_closed"]
@@ -249,8 +282,10 @@ def format_snapshot(snapshot, with_text=True):
     if not snapshot["fields"]:
         lines.append("(nessun campo)")
     lines.append("PULSANTI:")
+    final_page = submit_page(snapshot)
     for b in snapshot["buttons"]:
-        mark = " (APRE IL MODULO)" if b["submit_like"] and b.get("entry_like") else " (INVIO)" if b["submit_like"] else ""
+        final = final_control(snapshot, b)
+        mark = " (APRE IL MODULO)" if final and b.get("entry_like") and not final_page else " (INVIO)" if final else ""
         lines.append(f"[{b['id']}] {b['kind']} \"{b['label']}\"" + mark)
     if with_text and snapshot["text"]:
         lines.append("TESTO DELLA PAGINA (estratto): " + snapshot["text"][:1500])
@@ -374,6 +409,11 @@ class Agent:
             button = _find_key(self.snapshot, entry["key"], "buttons")
             if button is None:
                 raise ElementNotFound(entry["key"])
+            if submit_page(self.snapshot) and final_control(self.snapshot, button):
+                # Sprint 95 (R12): un clic del piano (es. "Apply" che apriva il
+                # riepilogo) non si ripete mai sulla pagina d'invio: l'unico
+                # clic d'invio è quello finale, dopo la conferma.
+                raise ValueNotAccepted(entry["key"])
             self.session.click(button["id"])
             self.refresh()
             return
@@ -440,6 +480,9 @@ class Agent:
         obbligatorio);
         il clic d'invio finale resta solo del backend, dopo la conferma."""
         if not button.get("entry_like") or self._filled_here():
+            return False
+        # Sprint 95 (R12): nella pagina di revisione e invio "Apply" invia.
+        if submit_page(self.snapshot):
             return False
         # Modulo già visibile (campo file o campi obbligatori): il pulsante
         # è quello d'invio.
@@ -625,7 +668,9 @@ class Agent:
             return self._needs_input(questions)
         if name == "ready_to_submit":
             button = _find(snapshot, args.get("submit_button_id", ""), "buttons")
-            if button is None or button["kind"] == "link":
+            # Sprint 95 (R12): un link è ammesso solo come invio di una pagina
+            # di revisione e invio (alcuni portali inviano con un link "Apply").
+            if button is None or (button["kind"] == "link" and not (submit_page(snapshot) and final_control(snapshot, button))):
                 return "Errore: id del pulsante d'invio non trovato in questa pagina.", None, True
             # Sprint 95: un pulsante che apre il modulo ("Apply for this role")
             # in una pagina senza modulo visibile non è l'invio.
@@ -649,7 +694,7 @@ class Agent:
             button = _find(snapshot, args.get("element_id", ""), "buttons")
             if button is None:
                 return "Errore: pulsante non trovato. Usa read_page.", None, True
-            if button["submit_like"] and not self._entry_allowed(button):
+            if final_control(snapshot, button) and not self._entry_allowed(button):
                 return "Errore: questo è il pulsante INVIO. Non premerlo: chiama ready_to_submit.", None, True
             before = snapshot
             try:
