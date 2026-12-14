@@ -332,6 +332,8 @@ La chiave **non si cambia**: con una chiave nuova gli accessi salvati non si leg
 
 **R15** — come R3: solo `agent.py` (clic finale solo sulla pagina e sull'offerta della compilazione). Le candidature già "Pronte" prima di R15 non hanno il controllo: con un ritorno alla candidatura da una ricerca si ricompilano (§7.9).
 
+**R16** — migrazione `applications/0011_sprint95_next_step` (solo le scelte del motivo); `agent.py`, `tasks.py` e il frontend (testo del motivo). Build di tutti i servizi, compreso `frontend-build`.
+
 1. **Backup** del database (§6) e coerenza dello stack (§4.3); nessuna raccolta, ricerca del modulo o candidatura in corso.
 2. **Build** come §4.16 punto 3 (`web worker worker-apply beat`, poi `frontend-build`), **avvio** come §4.16 punto 4.
 3. **Verifiche:** coerenza dello stack; `0006` applicata; Admin → Form link searches con la colonna e il filtro "certificate" e il riepilogo dei certificati; lista Candidature con "Aggiorna" e la riga "Aggiornata alle …". Prima ricerca reale solo da un account Executive di prova del committente.

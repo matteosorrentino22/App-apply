@@ -10,6 +10,8 @@
        sul portale (paese "Italy"), che si corregge con "Edit profile" (R13):
        il modulo del profilo si salva con "Submit" e poi si torna alla
        candidatura con "Back to application" (R14, come il portale reale).
+       Con ?steps l'"Apply" del riepilogo non invia: apre un altro passo del
+       modulo (campi e "Next") e l'invio vero è "Submit" dopo (R16).
        Credenziali finte, valide solo qui. -->
   <header id="who"></header>
   <main id="main">
@@ -43,10 +45,28 @@
       document.getElementById('edit').addEventListener('click', (event) => { event.preventDefault(); profilePage() })
       document.getElementById('send').addEventListener('click', (event) => {
         event.preventDefault()
+        if (location.search.includes('steps')) { stepPage(); return }
         window.__sent = (window.__sent || 0) + 1
         window.__country = country
         document.title = 'Application submitted | Careers'
         main.innerHTML = '<h1>Thank you, your application has been submitted</h1>'
+      })
+    }
+    function stepPage () {
+      document.title = 'Application | Careers'
+      main.innerHTML = '<h1>Personal information</h1><form id="step"><label for="full">Full name*</label><input id="full" required value="Maria Rossi">' +
+        '<label for="pos">Current position*</label><input id="pos" required><button type="submit">Next</button></form>'
+      document.getElementById('step').addEventListener('submit', (event) => {
+        event.preventDefault()
+        window.__position = document.getElementById('pos').value
+        document.title = 'Submit application | Careers'
+        main.innerHTML = '<h1>Review and submit</h1><p>Please select Submit to finalise your application.</p>' +
+          '<form id="final"><button type="submit">Submit</button></form>'
+        document.getElementById('final').addEventListener('submit', (e) => {
+          e.preventDefault()
+          window.__sent = (window.__sent || 0) + 1
+          main.innerHTML = '<h1>Thank you, your application has been submitted</h1>'
+        })
       })
     }
     function profilePage () {

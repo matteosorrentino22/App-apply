@@ -151,6 +151,9 @@ class JobApplication(models.Model):
         # Sprint 95 (Parte 4, strada A): il portale non ha accettato l'accesso
         # salvato dall'utente (un solo tentativo per compilazione).
         LOGIN_REJECTED = "login_rejected", "Accesso salvato non accettato"
+        # Sprint 95 (R16): dopo il clic confermato il portale ha aperto un altro
+        # passo del modulo (non inviata): con Riprova la compilazione continua.
+        NEXT_STEP = "next_step", "Altro passo del modulo dopo il clic"
         LIMIT = "limit", "Rete di sicurezza superata"
         ERROR = "error", "Errore tecnico"
 

@@ -536,7 +536,7 @@ export default function ApplicationPage() {
               <div className="flex flex-col gap-3">
                 <p>
                   <strong>{t('applications.failedLead')}</strong>{' '}
-                  {t(`applications.failedReason_${['server_busy', 'not_received', 'session_expired'].includes(application.manual_reason) ? application.manual_reason : 'error'}`)}
+                  {t(`applications.failedReason_${['server_busy', 'not_received', 'session_expired', 'next_step'].includes(application.manual_reason) ? application.manual_reason : 'error'}`)}
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <Button disabled={busy} onClick={() => run(retryApplication(jobId))}>

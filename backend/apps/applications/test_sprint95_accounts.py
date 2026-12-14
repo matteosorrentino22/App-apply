@@ -6,6 +6,7 @@ from functools import partial
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 from django.test import TransactionTestCase, override_settings
@@ -199,6 +200,71 @@ class PortalSignInTests(TransactionTestCase):
             result, _errors, _shot = submit(session, _package(), plan, outcome.submit_button, user_id=self.user.pk)
             self.assertEqual(result, "submitted")
             self.assertEqual(session.page.evaluate("window.__sent || 0"), 1)
+
+    def test_confirmed_click_that_opens_another_form_step_is_not_a_submission(self):
+        # Caso reale (R16): dopo la conferma, "Apply" della pagina "Application
+        # Review and Submit" apriva un altro passo del modulo (campi e "Next"):
+        # esito next_step, non "invio non verificato". Il clic entra nel piano
+        # come passo e la compilazione continua fino all'invio vero.
+        credentials.save(self.user, "127.0.0.1", EMAIL, PASSWORD)
+        url = self.url.replace("sprint95_login.html", "sprint95_review_link.html") + "?steps"
+        with FormSession(url) as session:
+            session.open()
+            agent = Agent(session, _package(), user_id=self.user.pk)
+            self.assertFalse(self._sign_in(session, agent)[2])
+            agent._execute("click", {"element_id": next(b for b in agent.snapshot["buttons"] if b["label"] == "Apply")["id"]})
+            final = next(b for b in agent.snapshot["buttons"] if b["label"] == "Apply")
+            _text, outcome, error = agent._execute("ready_to_submit", {"submit_button_id": final["id"]})
+            self.assertFalse(error)
+            plan = list(agent.state.plan)
+        with FormSession(url) as session:
+            session.open()
+            result, _errors, _shot = submit(session, _package(), plan, outcome.submit_button, user_id=self.user.pk)
+            self.assertEqual(result, "next_step")
+            self.assertEqual(session.page.evaluate("window.__sent || 0"), 0)
+        plan = plan + [{"op": "click", "key": outcome.submit_button["key"], "label": "Apply", "page": 3, "continue": True}]
+        with FormSession(url) as session:
+            session.open()
+            agent = Agent(session, _package(), user_id=self.user.pk)
+            self.assertEqual(agent.replay(plan), len(plan))
+            position = next(f for f in agent.snapshot["fields"] if f["label"].startswith("Current position"))
+            self.assertFalse(agent._execute("fill_field", {"field_id": position["id"], "value": "Product Lead", "source": "profile"})[2])
+            text, _outcome, error = agent._execute("click", {"element_id": next(b for b in agent.snapshot["buttons"] if b["label"] == "Next")["id"]})
+            self.assertFalse(error, text)
+            self.assertIn('"Submit" (INVIO)', text)
+            last = next(b for b in agent.snapshot["buttons"] if b["label"] == "Submit")
+            _text, outcome, error = agent._execute("ready_to_submit", {"submit_button_id": last["id"]})
+            self.assertFalse(error, _text)
+            plan = list(agent.state.plan)
+            self.assertEqual(session.page.evaluate("window.__sent || 0"), 0)
+        with FormSession(url) as session:
+            session.open()
+            result, _errors, _shot = submit(session, _package(), plan, outcome.submit_button, user_id=self.user.pk)
+            self.assertEqual(result, "submitted")
+            self.assertEqual(session.page.evaluate("window.__sent || 0"), 1)
+            self.assertEqual(session.page.evaluate("window.__position"), "Product Lead")
+
+    def test_next_step_outcome_keeps_the_click_in_the_plan_and_allows_retry(self):
+        from . import tasks
+
+        application = _ready_application(self.user)
+        application.status = JobApplication.Status.SUBMITTING
+        application.fill_plan = [{"op": "sign_in", "key": "text:email", "page": 1}]
+        application.submit_button = {"key": "button:Apply", "label": "Apply", "url": "https://portal.example/review?jobId=1"}
+        application.progress_page = 3
+        application.save()
+        self.assertEqual(tasks._submit_outcome(application, "next_step", [], b"", "", None), "next_step")
+        application.refresh_from_db()
+        self.assertEqual(application.status, JobApplication.Status.FAILED)
+        self.assertEqual(application.reason, JobApplication.Reason.NEXT_STEP)
+        self.assertIsNone(application.submitted_at)
+        self.assertEqual(application.submit_button, {})
+        self.assertEqual(application.fill_plan[-1], {"op": "click", "key": "button:Apply", "label": "Apply", "page": 3, "continue": True})
+        with patch.object(services, "dispatch") as dispatch:
+            services.retry(application)
+        application.refresh_from_db()
+        self.assertEqual(application.status, JobApplication.Status.QUEUED)
+        dispatch.assert_called_once_with(application.pk)
 
     def test_saved_sign_in_is_typed_by_the_system_and_never_reaches_the_model(self):
         credential = credentials.save(self.user, "127.0.0.1", EMAIL, PASSWORD)

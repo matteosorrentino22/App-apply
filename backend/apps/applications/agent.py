@@ -318,6 +318,17 @@ def _find(snapshot, element_id, collection="fields"):
     return next((item for item in snapshot[collection] if item["id"] == element_id), None)
 
 
+# Sprint 95 (R16): pulsante per andare al passo successivo di un modulo.
+NEXT_LABEL_RE = re.compile(r"^\s*(next|next step|continue|weiter|avanti|continua|suivant|continuer|siguiente|proceed)\b", re.I)
+
+
+def next_step(snapshot):
+    """Dopo il clic d'invio: un altro passo del modulo (campi visibili e
+    "Next"), non una conferma."""
+    visible = [f for f in snapshot["fields"] if not f.get("hidden")]
+    return len(visible) >= 2 and any(NEXT_LABEL_RE.search(b["label"] or "") for b in snapshot["buttons"])
+
+
 # Parametri dell'indirizzo che identificano l'offerta (jobId, jobSeqNo, req…).
 JOB_PARAM_RE = re.compile(r"job|req|posting|vacanc|position|stelle|offer|seq", re.I)
 
@@ -449,12 +460,16 @@ class Agent:
             button = _find_key(self.snapshot, entry["key"], "buttons")
             if button is None:
                 raise ElementNotFound(entry["key"])
-            if submit_page(self.snapshot) and final_control(self.snapshot, button):
+            if submit_page(self.snapshot) and final_control(self.snapshot, button) and not entry.get("continue"):
                 # Sprint 95 (R12): un clic del piano (es. "Apply" che apriva il
                 # riepilogo) non si ripete mai sulla pagina d'invio: l'unico
                 # clic d'invio è quello finale, dopo la conferma.
                 raise ValueNotAccepted(entry["key"])
             self.session.click(button["id"])
+            if entry.get("continue"):
+                # Sprint 95 (R16): il pulsante confermato dall'utente apriva un
+                # altro passo: quella pagina non era la pagina d'invio.
+                self.state.review_seen = False
             self.refresh()
             return
         if op == "sign_in":
@@ -1016,6 +1031,10 @@ def click_submit(session, agent, submit_button):
         return "captcha", [], screenshot
     if after["errors"] and _find_key(after, submit_button.get("key", ""), "buttons") is not None:
         return "rejected", after["errors"], screenshot
+    if not after["errors"] and next_step(after):
+        # Sprint 95 (R16): il pulsante confermato portava a un altro passo del
+        # modulo (campi e "Next", nessuna conferma): non è l'invio.
+        return "next_step", [], screenshot
     return "unverified", [], screenshot
 
 

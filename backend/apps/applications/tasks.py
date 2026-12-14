@@ -539,6 +539,18 @@ def _submit_outcome(application, result, errors, screenshot, error, session):
         _save_screenshot(application, "form_screenshot", screenshot)
         _finish(application, Status.MANUAL_REQUIRED, reason=Reason.CAPTCHA, error="verifica anti-robot all'invio: candidatura non partita")
         notify(application, "manual")
+    elif result == "next_step":
+        # Sprint 95 (R16): dopo il clic confermato il portale ha aperto un altro
+        # passo del modulo: non è inviata. Il clic entra nel piano come passo
+        # ("continue") e con Riprova la compilazione continua da lì fino alla
+        # pagina d'invio vera, con una nuova conferma.
+        step = {"op": "click", "key": application.submit_button.get("key", ""), "label": application.submit_button.get("label", ""),
+                "page": application.progress_page, "continue": True}
+        _save_screenshot(application, "form_screenshot", screenshot)
+        _finish(application, Status.FAILED, reason=Reason.NEXT_STEP,
+                error="dopo il clic il portale ha aperto un altro passo del modulo: candidatura non ancora inviata",
+                fill_plan=list(application.fill_plan or []) + [step], submit_button={})
+        notify(application, "failed")
     elif result == "rejected":
         _save_screenshot(application, "form_screenshot", screenshot)
         _finish(application, Status.FAILED, reason=Reason.ERROR, error="il sito ha rifiutato l'invio: " + " | ".join(errors)[:400])
