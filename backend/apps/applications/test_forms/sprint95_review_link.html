@@ -6,7 +6,9 @@
        password, poi una pagina con il link "Apply" che apre il riepilogo e la
        pagina "Application Review and Submit", dove l'invio è un altro link
        "Apply". Con ?direct dopo l'accesso si va subito al riepilogo (il
-       portale ricorda la candidatura). Credenziali finte, valide solo qui. -->
+       portale ricorda la candidatura). Il riepilogo mostra il profilo salvato
+       sul portale (paese "Italy"), che si corregge con "Edit profile" (R13).
+       Credenziali finte, valide solo qui. -->
   <header id="who"></header>
   <main id="main">
     <h1>Start your application here</h1>
@@ -22,6 +24,7 @@
   </main>
   <script>
     window.__logins = 0
+    let country = 'Italy'
     const main = document.getElementById('main')
     const link = (id, label) => `<a href="#${id}" id="${id}">${label}</a> `
     function confirmPage () {
@@ -33,13 +36,27 @@
     function reviewPage () {
       document.title = 'Application Review and Submit | Careers'
       main.innerHTML = '<h1>Senior Consultant</h1><p>Please review the information below to ensure it is accurate and complete. Once you have reviewed, please select Submit to finalise your application.</p>' +
-        '<h2>Basic information</h2><p>First name Maria Last name Rossi</p>' +
+        `<h2>Basic information</h2><p>First name: Maria</p><p>Last name: Rossi</p><p>Country: ${country}</p>` +
         link('send', 'Apply') + link('cancel', 'Cancel') + link('edit', 'Edit profile')
+      document.getElementById('edit').addEventListener('click', (event) => { event.preventDefault(); profilePage() })
       document.getElementById('send').addEventListener('click', (event) => {
         event.preventDefault()
         window.__sent = (window.__sent || 0) + 1
+        window.__country = country
         document.title = 'Application submitted | Careers'
         main.innerHTML = '<h1>Thank you, your application has been submitted</h1>'
+      })
+    }
+    function profilePage () {
+      document.title = 'My profile | Careers'
+      main.innerHTML = '<h1>My profile</h1><form id="profile"><label for="country">Country of residence*</label>' +
+        '<select id="country" required><option value="">Select</option><option>Italy</option><option>Switzerland</option></select>' +
+        '<button type="submit">Save</button></form>'
+      document.getElementById('country').value = country
+      document.getElementById('profile').addEventListener('submit', (event) => {
+        event.preventDefault()
+        country = document.getElementById('country').value
+        reviewPage()
       })
     }
     document.getElementById('create').addEventListener('click', () => { window.__created = (window.__created || 0) + 1 })

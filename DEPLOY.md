@@ -326,6 +326,8 @@ La chiave **non si cambia**: con una chiave nuova gli accessi salvati non si leg
 
 **R12** — come R3: solo `agent.py` (pagina di revisione e invio con un link d'invio).
 
+**R13** — come R3: solo `agent.py` (prompt e avviso sui dati del riepilogo presi dal profilo del portale).
+
 1. **Backup** del database (§6) e coerenza dello stack (§4.3); nessuna raccolta, ricerca del modulo o candidatura in corso.
 2. **Build** come §4.16 punto 3 (`web worker worker-apply beat`, poi `frontend-build`), **avvio** come §4.16 punto 4.
 3. **Verifiche:** coerenza dello stack; `0006` applicata; Admin → Form link searches con la colonna e il filtro "certificate" e il riepilogo dei certificati; lista Candidature con "Aggiorna" e la riga "Aggiornata alle …". Prima ricerca reale solo da un account Executive di prova del committente.
@@ -520,6 +522,7 @@ Caddy limita inoltre il corpo delle richieste su `/api/*` a 10 MB.
 - 2026-12-13, rilascio R2 dello Sprint 95 (§4.19): stessa procedura di R1 (backup, tag `pre-sprint95-r2`, build una alla volta, `up -d` alle 21:23 UTC); migrazione `applications/0009` applicata, `worker-apply` pronto, home, API e Admin 200, nessun errore, stack da un solo file compose.
 - 2026-12-13, rilasci R3–R8 dello Sprint 95 (§4.19): stessa procedura (backup, tag `pre-sprint95-r3`…`-r8`, build una alla volta, `up -d`), nessuna migrazione; `worker-apply` pronto, home, API e Admin 200, stack da un solo file compose.
 - 2026-12-14, rilascio R9–R10 dello Sprint 95 (§4.19): `PORTAL_CREDENTIALS_KEY` aggiunta al `.env` senza stamparla (copia temporanea del `.env` cancellata dopo il rilascio), backup, tag `pre-sprint95-r9`, build una alla volta, `up -d` alle 23:53 UTC del 13; migrazione `applications/0010` applicata, informativa 1.6 attiva, chiave letta da `web` e `worker-apply`, home, API e Admin 200, stack da un solo file compose.
+- 2026-12-14, rilasci R12 (09:57 UTC) e R13 dello Sprint 95 (§4.19): stessa procedura (backup, tag `pre-sprint95-r12`/`-r13`, build una alla volta, `up -d`), nessuna migrazione; `worker-apply` pronto, home, API e Admin 200, stack da un solo file compose. Una candidatura con l'accesso salvato, passata a mano per l'errore corretto in R12 e mai inviata, ricompilata da capo (§7.9).
 - 2026-12-14, rilascio R11 dello Sprint 95 (§4.19): stessa procedura (backup, tag `pre-sprint95-r11`, build una alla volta, `up -d` alle 00:10 UTC circa), nessuna migrazione; `worker-apply` pronto, home, API e Admin 200, stack da un solo file compose.
 - 2026-12-14, prova dello Sprint 95: tre link incollati da un utente controllati di nuovo con R10 e R11 (stesso link, come "Usa questo link"), per correggere il motivo.
 - 2026-12-13, prova dello Sprint 95: due candidature di prova compilate con errori poi corretti (pulsante d'ingresso preso per l'invio; valori superati e una domanda obbligatoria saltata) e mai inviate sono state rimesse a Da completare con il piano azzerato (§7.9) per una nuova compilazione.

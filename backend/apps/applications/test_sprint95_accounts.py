@@ -100,6 +100,43 @@ class PortalSignInTests(TransactionTestCase):
             self.assertEqual(result, "mismatch")
             self.assertEqual(session.page.evaluate("window.__sent || 0"), 0)
 
+    def test_review_page_data_from_the_old_portal_profile_are_corrected_before_ready(self):
+        # Caso reale (R13): il riepilogo mostrava il profilo salvato sul
+        # portale, vecchio (paese "Italy"), diverso dai dati dell'utente. Il
+        # modello riceve l'avviso di confrontarli; "Edit profile" non è un
+        # invio, la correzione entra nel piano e vale anche all'invio.
+        credentials.save(self.user, "127.0.0.1", EMAIL, PASSWORD)
+        url = self.url.replace("sprint95_login.html", "sprint95_review_link.html")
+        with FormSession(url) as session:
+            session.open()
+            agent = Agent(session, _package(), user_id=self.user.pk)
+            self.assertFalse(self._sign_in(session, agent)[2])
+            opener = next(b for b in agent.snapshot["buttons"] if b["label"] == "Apply")
+            text = agent._execute("click", {"element_id": opener["id"]})[0]
+            self.assertIn("PAGINA DI REVISIONE E INVIO", text)
+            self.assertIn("Country: Italy", text)
+            edit = next(b for b in agent.snapshot["buttons"] if b["label"] == "Edit profile")
+            text, _outcome, error = agent._execute("click", {"element_id": edit["id"]})
+            self.assertFalse(error, text)
+            self.assertNotIn("PAGINA DI REVISIONE E INVIO", text)
+            country = next(f for f in agent.snapshot["fields"] if f["label"].startswith("Country"))
+            self.assertFalse(agent._execute("select_option", {"field_id": country["id"], "option": "Switzerland", "source": "profile"})[2])
+            save = next(b for b in agent.snapshot["buttons"] if b["label"] == "Save")
+            text, _outcome, error = agent._execute("click", {"element_id": save["id"]})
+            self.assertFalse(error, text)
+            self.assertIn("Country: Switzerland", text)
+            final = next(b for b in agent.snapshot["buttons"] if b["label"] == "Apply")
+            text, outcome, error = agent._execute("ready_to_submit", {"submit_button_id": final["id"]})
+            self.assertFalse(error, text)
+            plan = list(agent.state.plan)
+        self.assertEqual([entry["op"] for entry in plan], ["sign_in", "click", "click", "select", "click"])
+        with FormSession(url) as session:
+            session.open()
+            result, _errors, _shot = submit(session, _package(), plan, outcome.submit_button, user_id=self.user.pk)
+            self.assertEqual(result, "submitted")
+            self.assertEqual(session.page.evaluate("window.__sent || 0"), 1)
+            self.assertEqual(session.page.evaluate("window.__country"), "Switzerland")
+
     def test_saved_sign_in_is_typed_by_the_system_and_never_reaches_the_model(self):
         credential = credentials.save(self.user, "127.0.0.1", EMAIL, PASSWORD)
         self.assertNotIn(PASSWORD, credential.password)

@@ -94,6 +94,7 @@ COME LAVORI
 - Ogni campo e pulsante ha un id tra parentesi quadre: usa solo quegli id. Per select e radio scegli una delle opzioni elencate, scritta esattamente. Il CV va caricato con upload_file (document "cv") nel campo per il curriculum; la cover letter solo se c'è un campo apposito.
 - Puoi chiamare più strumenti nello stesso turno sulla stessa pagina. Dopo un clic su "Avanti" ricevi la pagina nuova. Se compaiono errori di validazione, correggili.
 - Molti portali riempiono da soli dei campi leggendo il CV caricato (esperienze, date, studi): controllali con il pacchetto e correggi i valori diversi, per esempio le date di inizio e di fine, nel formato del campo (es. MM/AAAA).
+- Nella pagina di revisione e invio i dati mostrati vengono spesso dal profilo dell'utente salvato sul portale, anche vecchio: confrontali con il pacchetto e, se sono diversi (paese e città di residenza, ruolo e azienda attuali, permesso di lavoro, studi), correggili con il link o pulsante di modifica ("Edit profile", "Edit", "Modifica", "Bearbeiten"), salva e torna al riepilogo. I dati che il pacchetto non ha restano come sono. Solo dopo chiama ready_to_submit.
 - Se la pagina è la descrizione dell'offerta, premi il pulsante o link che apre il modulo ("Apply", "Candidati").
 - Se la pagina dice che l'annuncio non è più disponibile (chiuso, scaduto, posizione già coperta, "no longer accepting applications"): handoff con posting_closed.
 - CODICE DI VERIFICA: se il sito manda un codice (email o SMS) da inserire, premi una sola volta il pulsante che lo manda (se serve), poi chiama ask_user con una sola domanda kind "code" e field_id del campo del codice. Il sistema lo chiede all'utente e lo scrive lui nel campo: tu non lo vedi. Non premere mai di nuovo il pulsante che manda il codice.
@@ -288,7 +289,12 @@ def format_snapshot(snapshot, with_text=True):
         mark = " (APRE IL MODULO)" if final and b.get("entry_like") and not final_page else " (INVIO)" if final else ""
         lines.append(f"[{b['id']}] {b['kind']} \"{b['label']}\"" + mark)
     if with_text and snapshot["text"]:
-        lines.append("TESTO DELLA PAGINA (estratto): " + snapshot["text"][:1500])
+        if final_page:
+            # Sprint 95 (R13): il riepilogo mostra spesso il profilo salvato
+            # sul portale (anche vecchio), non i dati del pacchetto.
+            lines.append("PAGINA DI REVISIONE E INVIO: confronta i dati del testo con il PACCHETTO prima di ready_to_submit; "
+                         "se un dato è diverso correggilo con il link o pulsante di modifica, salva e torna qui.")
+        lines.append("TESTO DELLA PAGINA (estratto): " + snapshot["text"][:2500 if final_page else 1500])
     return "<page_content>\n" + "\n".join(lines) + "\n</page_content>"
 
 
